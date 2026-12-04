@@ -1,4 +1,4 @@
-import { ApiError } from "../auth/api";
+import { ApiError, extractApiErrorMessage } from "../auth/api";
 import type {
   AdminOverviewResponseDto,
   SessionCounts,
@@ -33,9 +33,7 @@ async function workflowJson<T>(
 
   if (!response.ok) {
     throw new ApiError(
-      typeof parsed.error === "string"
-        ? parsed.error
-        : `Request failed (${response.status})`,
+      extractApiErrorMessage(response, parsed, text),
       response.status,
       typeof parsed.code === "string" ? parsed.code : undefined,
     );

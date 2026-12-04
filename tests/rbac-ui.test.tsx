@@ -347,7 +347,7 @@ describe("Admin and Developer role-gated dashboards", () => {
 
     render(<App />);
 
-    await screen.findByText("Admin Operations Dashboard");
+    await screen.findByRole("heading", { name: "Admin Operations Dashboard" });
     expect(screen.queryByText("Developer Diagnostics")).toBeNull();
 
     // Daily report portal folder & Inspect routes into Portal-wise Daily Operations (not legacy standalone Reports)

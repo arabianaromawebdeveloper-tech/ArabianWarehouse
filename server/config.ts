@@ -66,16 +66,27 @@ export function isValidTimezone(tz: string): boolean {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = env.NODE_ENV ?? "development";
+  const isVercel = env.VERCEL === "1";
   const tz = env.STATION_TIMEZONE?.trim() || "Asia/Kolkata";
   const storageDriver: StorageDriver =
     env.STORAGE_DRIVER === "s3" ? "s3" : "local-private";
+  const vercelHost =
+    env.VERCEL_ENV === "production"
+      ? env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || env.VERCEL_URL?.trim()
+      : env.VERCEL_URL?.trim() || env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  const defaultOrigin =
+    isVercel && vercelHost ? `https://${vercelHost}` : "https://localhost:5173";
+  const trustProxy =
+    env.TRUST_PROXY === "false"
+      ? false
+      : env.TRUST_PROXY === "true" || isVercel;
 
   return {
     nodeEnv,
     host: env.HOST ?? "0.0.0.0",
     port: parseIntEnv(env.PORT, 4000),
-    appOrigin: (env.APP_ORIGIN ?? "https://localhost:5173").replace(/\/+$/, ""),
-    trustProxy: env.TRUST_PROXY === "true",
+    appOrigin: (env.APP_ORIGIN?.trim() || defaultOrigin).replace(/\/+$/, ""),
+    trustProxy,
     databaseUrl: env.DATABASE_URL ?? "",
     migrationDatabaseUrl:
       env.MIGRATION_DATABASE_URL ?? env.DATABASE_URL ?? "",
@@ -106,7 +117,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     lockoutMinutes: parseIntEnv(env.LOCKOUT_MINUTES, 15),
     rateLimitWindowMs: parseIntEnv(env.RATE_LIMIT_WINDOW_MS, 5 * 60 * 1000),
     rateLimitMaxAttempts: parseIntEnv(env.RATE_LIMIT_MAX_ATTEMPTS, 20),
-    pgPoolMax: parseIntEnv(env.PG_POOL_MAX, 10, 1, 50),
+    pgPoolMax: parseIntEnv(env.PG_POOL_MAX, isVercel ? 5 : 10, 1, 50),
     pgIdleTimeoutMs: parseIntEnv(env.PG_IDLE_TIMEOUT_MS, 30_000, 1000, 300_000),
     pgConnectionTimeoutMs: parseIntEnv(
       env.PG_CONNECTION_TIMEOUT_MS,

@@ -29,6 +29,39 @@ export class ApiError extends Error {
   }
 }
 
+export function extractApiErrorMessage(
+  response: Pick<Response, "status" | "headers">,
+  parsed: Record<string, unknown>,
+  rawText: string,
+): string {
+  if (typeof parsed.error === "string" && parsed.error.trim().length > 0) {
+    return parsed.error;
+  }
+
+  const vercelError = response.headers.get("x-vercel-error");
+  if (vercelError === "NOT_FOUND" || response.status === 404) {
+    return "API service unreachable (HTTP 404). Verify the backend /api deployment.";
+  }
+
+  if (
+    response.status === 502 ||
+    response.status === 503 ||
+    response.status === 504
+  ) {
+    return `Backend API temporarily unavailable (HTTP ${response.status}). Please retry in a moment.`;
+  }
+
+  const trimmed = rawText.trim();
+  if (trimmed && !/<html|<!doctype/i.test(trimmed)) {
+    const firstLine = trimmed.split(/\r?\n/)[0]?.trim() ?? "";
+    if (firstLine) {
+      return `HTTP ${response.status}: ${firstLine.slice(0, 160)}`;
+    }
+  }
+
+  return `Request failed (HTTP ${response.status}).`;
+}
+
 async function apiJson<T>(
   url: string,
   init: RequestInit = {},
@@ -56,9 +89,7 @@ async function apiJson<T>(
 
   if (!response.ok) {
     throw new ApiError(
-      typeof parsed.error === "string"
-        ? parsed.error
-        : `Request failed (${response.status})`,
+      extractApiErrorMessage(response, parsed, text),
       response.status,
       typeof parsed.code === "string" ? parsed.code : undefined,
     );

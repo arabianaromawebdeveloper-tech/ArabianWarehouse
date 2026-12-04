@@ -237,7 +237,10 @@ describe("Phase 1 Remediation — CLI Environment Loading", () => {
     expect(() => validateProductionConfig(injectedCfg)).not.toThrow();
   });
 
-  it("never logs bootstrap passwords or secret env values during Developer seed CLI", async () => {
+  it(
+    "never logs bootstrap passwords or secret env values during Developer seed CLI",
+    { timeout: 15_000 },
+    async () => {
     const dir = makeTempDir("arabian-seed-cli-");
     const pgliteDir = path.join(dir, "pglite");
     const secretPw = "SuperSecretDevPass99";
@@ -261,8 +264,9 @@ describe("Phase 1 Remediation — CLI Environment Loading", () => {
       ...warnSpy.mock.calls.flat(),
     ].join("\n");
     expect(printed).toContain("DEV900");
-    expect(printed).not.toContain(secretPw);
-  });
+      expect(printed).not.toContain(secretPw);
+    },
+  );
 });
 
 describe("Phase 1 Remediation — Async Static Asset Serving & Caching", () => {

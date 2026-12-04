@@ -1,3 +1,4 @@
+
 import fs from "node:fs";
 import type { AppConfig } from "../config.js";
 import { Pool, type PoolClient } from "pg";
@@ -12,6 +13,7 @@ export function sanitizePgErrorMessage(error: unknown): string {
       : typeof error === "string"
         ? error
         : "PostgreSQL connection error";
+
   return raw.replace(PG_URI_SECRET_RE, "$1[REDACTED]$3").slice(0, 240);
 }
 
@@ -40,10 +42,15 @@ function wrapPoolClient(client: PoolClient): DbClient {
       params?: readonly unknown[],
     ): Promise<QueryResult<T>> {
       const res = await client.query<T>(sql, params ? [...params] : undefined);
+
       return {
         rows: res.rows,
         rowCount: res.rowCount ?? res.rows.length,
       };
+    },
+
+    async exec(sql: string): Promise<void> {
+      await client.query(sql);
     },
   };
 }
@@ -53,13 +60,21 @@ export function createPgAdapter(
   options: PgPoolOptions = {},
 ): DbAdapter {
   const max = clampInt(options.max, 10, 1, 50);
-  const idleTimeoutMillis = clampInt(options.idleTimeoutMillis, 30_000, 1000, 300_000);
+
+  const idleTimeoutMillis = clampInt(
+    options.idleTimeoutMillis,
+    30_000,
+    1000,
+    300_000,
+  );
+
   const connectionTimeoutMillis = clampInt(
     options.connectionTimeoutMillis,
     10_000,
     1000,
     60_000,
   );
+
   const statementTimeoutMs = clampInt(
     options.statementTimeoutMs,
     30_000,
@@ -67,9 +82,9 @@ export function createPgAdapter(
     600_000,
   );
 
-  // Preserve strict TLS verification derived from connection string (`sslmode=verify-full` / `require`);
-  // enforce `query_timeout` at the driver layer and `SET LOCAL statement_timeout` inside transactions
-  // so Neon PgBouncer pooled endpoints never fail on unsupported startup `options` parameters.
+  // Preserve strict TLS verification derived from the connection string.
+  // Use query_timeout at the driver layer and SET LOCAL statement_timeout
+  // inside transactions for Neon PgBouncer compatibility.
   const pool =
     options.pool ??
     new Pool({
@@ -81,7 +96,10 @@ export function createPgAdapter(
     });
 
   pool.on?.("error", (err) => {
-    console.error("[pg-pool] idle client error:", sanitizePgErrorMessage(err));
+    console.error(
+      "[pg-pool] idle client error:",
+      sanitizePgErrorMessage(err),
+    );
   });
 
   let closed = false;
@@ -92,35 +110,48 @@ export function createPgAdapter(
       params?: readonly unknown[],
     ): Promise<QueryResult<T>> {
       const res = await pool.query<T>(sql, params ? [...params] : undefined);
+
       return {
         rows: res.rows,
         rowCount: res.rowCount ?? res.rows.length,
       };
     },
+
     async exec(sql: string): Promise<void> {
       await pool.query(sql);
     },
+
     async withTransaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T> {
       const client = await pool.connect();
+
       try {
         await client.query("BEGIN");
-        await client.query(`SET LOCAL statement_timeout = ${statementTimeoutMs}`);
+
+        await client.query(
+          `SET LOCAL statement_timeout = ${statementTimeoutMs}`,
+        );
+
         const result = await fn(wrapPoolClient(client));
+
         await client.query("COMMIT");
+
         return result;
       } catch (error) {
         try {
           await client.query("ROLLBACK");
         } catch {
-          // Ignore secondary rollback errors when connection already aborted.
+          // Ignore secondary rollback errors when the connection is aborted.
         }
+
         throw error;
       } finally {
         client.release();
       }
     },
+
     async close(): Promise<void> {
       if (closed) return;
+
       closed = true;
       await pool.end();
     },
@@ -132,16 +163,20 @@ export interface PGliteLike {
     sql: string,
     params?: unknown[],
   ): Promise<{ rows: T[]; affectedRows?: number }>;
+
   exec(sql: string): Promise<unknown>;
+
   transaction<T>(
     fn: (tx: {
       query<R = QueryRow>(
         sql: string,
         params?: unknown[],
       ): Promise<{ rows: R[]; affectedRows?: number }>;
+
       exec(sql: string): Promise<unknown>;
     }) => Promise<T>,
   ): Promise<T>;
+
   close(): Promise<void>;
 }
 
@@ -151,15 +186,21 @@ export function createPGliteAdapter(pgLite: PGliteLike): DbAdapter {
       sql: string,
       params?: readonly unknown[],
     ): Promise<QueryResult<T>> {
-      const res = await pgLite.query<T>(sql, params ? [...params] : undefined);
+      const res = await pgLite.query<T>(
+        sql,
+        params ? [...params] : undefined,
+      );
+
       return {
         rows: res.rows,
         rowCount: res.affectedRows ?? res.rows.length,
       };
     },
+
     async exec(sql: string): Promise<void> {
       await pgLite.exec(sql);
     },
+
     async withTransaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T> {
       return pgLite.transaction(async (tx) =>
         fn({
@@ -171,17 +212,20 @@ export function createPGliteAdapter(pgLite: PGliteLike): DbAdapter {
               sql,
               params ? [...params] : undefined,
             );
+
             return {
               rows: res.rows,
               rowCount: res.affectedRows ?? res.rows.length,
             };
           },
+
           async exec(sql: string): Promise<void> {
             await tx.exec(sql);
           },
         }),
       );
     },
+
     async close(): Promise<void> {
       await pgLite.close();
     },
@@ -199,13 +243,18 @@ export async function openConfiguredDatabase(
   if (url) {
     return {
       db: createPgAdapter(url, {
-        max: options.migration ? Math.min(2, config.pgPoolMax) : config.pgPoolMax,
+        max: options.migration
+          ? Math.min(2, config.pgPoolMax)
+          : config.pgPoolMax,
+
         idleTimeoutMillis: config.pgIdleTimeoutMs,
         connectionTimeoutMillis: config.pgConnectionTimeoutMs,
+
         statementTimeoutMs: options.migration
           ? config.pgMigrationStatementTimeoutMs
           : config.pgStatementTimeoutMs,
       }),
+
       mode: "postgres",
     };
   }
@@ -218,9 +267,14 @@ export async function openConfiguredDatabase(
     );
   }
 
-  fs.mkdirSync(config.pgliteDataDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(config.pgliteDataDir, {
+    recursive: true,
+    mode: 0o700,
+  });
+
   const { PGlite } = await import("@electric-sql/pglite");
   const instance = new PGlite(config.pgliteDataDir);
+
   return {
     db: createPGliteAdapter(instance),
     mode: "pglite-dev",
