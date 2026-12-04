@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run typecheck:server
+      - run: npx biome lint src server tests
+      - run: npx vitest run --no-file-parallelism
+      - run: npm audit --omit=dev --audit-level=moderate
+      - run: npx tsup --outDir "${{ runner.temp }}/dist"
+      - run: npx vite build --outDir "${{ runner.temp }}/app-dist" --emptyOutDir
+      - run: npx tsc -p tsconfig.server.json --outDir "${{ runner.temp }}/server-dist"

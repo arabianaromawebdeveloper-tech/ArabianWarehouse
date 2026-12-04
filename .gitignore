@@ -1,0 +1,69 @@
+# Dependencies
+node_modules/
+
+# Build & bundle outputs
+dist/
+app-dist/
+server-dist/
+*.tsbuildinfo
+
+# Environment files & credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jks
+.npmrc
+
+# Local runtime databases, private object storage & backups
+data/
+pglite-*/
+private-manifests/
+arabian-qa-*/
+*.sqlite
+*.db
+*.backup
+*.bak
+*.orig
+*-backup-*/
+backups/
+
+# Logs, coverage, cache & temporary artifacts
+*.log
+npm-debug.log*
+yarn-debug.log*
+coverage/
+.vite/
+.vitest/
+.turbo/
+.tmp/
+tmp/
+*.tgz
+
+# Local IDE, OS & agent tooling
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.agents/
+.neon
+
+# Database dumps and backups
+*.dump
+*.sql.bak
+*.bak
+*.orig
+
+# Test reports and caches
+playwright-report/
+test-results/
+coverage/
+.eslintcache
+
+# Local environment
+.env.*.local
