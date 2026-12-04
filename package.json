@@ -62,7 +62,7 @@
 		}
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.3.4",
+		"@biomejs/biome": "^2.6.9",
 		"@electric-sql/pglite": "^0.6.1",
 		"@ericblade/quagga2": "^1.14.1",
 		"@testing-library/react": "^16.1.0",
