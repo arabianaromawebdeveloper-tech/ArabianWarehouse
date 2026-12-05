@@ -25,6 +25,16 @@ export async function createServerlessRuntime(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ app: FastifyInstance; db: DbAdapter }> {
   const config = loadConfig(env);
+  console.info("[serverless] runtime config diagnostic", {
+    storageDriverPresent: env.STORAGE_DRIVER !== undefined,
+    storageDriverAcceptedAsExactS3: env.STORAGE_DRIVER === "s3",
+    storageDriverTrimmedLowercaseIsS3:
+      typeof env.STORAGE_DRIVER === "string" &&
+      env.STORAGE_DRIVER.trim().toLowerCase() === "s3",
+    nodeEnvIndicatesProduction: config.nodeEnv === "production",
+    allowLocalStorageInProductionEnabled:
+      config.allowLocalStorageInProduction,
+  });
   validateProductionConfig(config);
 
   const { db } = testOpenDatabaseOverride
