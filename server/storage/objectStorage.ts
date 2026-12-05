@@ -21,12 +21,13 @@ export interface ObjectStorage {
   putPrivateObject(
     buffer: Buffer,
     contentType: string,
+    options?: { objectKey?: string },
   ): Promise<StoredObject>;
   getPrivateObject(objectKey: string): Promise<Buffer>;
   healthCheck(): Promise<{ ok: boolean; detail: string }>;
 }
 
-const VALID_OBJECT_KEY = /^manifests\/[0-9a-f-]{36}$/;
+const VALID_OBJECT_KEY = /^manifests\/([0-9a-f-]{36}|[A-Z0-9]{2,8}\d{8}UNIQUE\d{3,})$/;
 
 export function assertValidObjectKey(objectKey: string): void {
   if (!VALID_OBJECT_KEY.test(objectKey)) {
@@ -80,11 +81,15 @@ export class LocalPrivateObjectStorage implements ObjectStorage {
     return full;
   }
 
-  async putPrivateObject(buffer: Buffer): Promise<StoredObject> {
+  async putPrivateObject(
+    buffer: Buffer,
+    _contentType?: string,
+    options?: { objectKey?: string },
+  ): Promise<StoredObject> {
     if (buffer.byteLength <= 0 || buffer.byteLength > this.maxUploadBytes) {
       throw new Error("Object size violates upload size restrictions");
     }
-    const objectKey = `manifests/${crypto.randomUUID()}`;
+    const objectKey = options?.objectKey ?? `manifests/${crypto.randomUUID()}`;
     const dest = this.resolveSafePath(objectKey);
     fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
     fs.writeFileSync(dest, buffer, { mode: 0o600, flag: "wx" });
@@ -165,12 +170,13 @@ export class S3PrivateObjectStorage implements ObjectStorage {
   async putPrivateObject(
     buffer: Buffer,
     contentType: string,
+    options?: { objectKey?: string },
   ): Promise<StoredObject> {
     if (buffer.byteLength <= 0 || buffer.byteLength > this.maxUploadBytes) {
       throw new Error("Object size violates upload size restrictions");
     }
 
-    const objectKey = `manifests/${crypto.randomUUID()}`;
+    const objectKey = options?.objectKey ?? `manifests/${crypto.randomUUID()}`;
     assertValidObjectKey(objectKey);
 
     const payloadHash = crypto

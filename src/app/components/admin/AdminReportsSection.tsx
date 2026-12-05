@@ -14,13 +14,9 @@ import type {
   AdminPortalFolderDto,
   AdminSessionDrilldownDto,
 } from "../../auth/types";
-import type { PlotPhase } from "../../ui/usePlotPhase";
 import { AdminSplitPane } from "../AdminSplitPane";
-import { PlotReveal } from "../PlotReveal";
 
 interface AdminReportsSectionProps {
-  phase: PlotPhase;
-  reducedMotion: boolean;
   stationTimezone: string;
   reportDate: string;
   filterUserId: string;
@@ -45,8 +41,6 @@ interface AdminReportsSectionProps {
 }
 
 export function AdminReportsSection({
-  phase,
-  reducedMotion,
   stationTimezone,
   reportDate,
   filterUserId,
@@ -252,7 +246,7 @@ export function AdminReportsSection({
                 <thead>
                   <tr>
                     <th>Portal Snapshot</th>
-                    <th>Manifest File</th>
+                    <th>Reference ID / File</th>
                     <th>Uploaded By</th>
                     <th>Uploaded At</th>
                     <th>Scanners</th>
@@ -273,7 +267,8 @@ export function AdminReportsSection({
                         Slot {s.portalSlot}: {s.portalNameAtUpload}
                       </td>
                       <td data-label="Manifest File" className="admin-rki-mono">
-                        {s.fileName}
+                        {s.referenceId && <div>{s.referenceId}</div>}
+                        <div>{s.fileName}</div>
                       </td>
                       <td data-label="Uploaded By">{s.uploadedByUserId}</td>
                       <td data-label="Uploaded At" className="admin-rki-mono">
@@ -334,6 +329,13 @@ export function AdminReportsSection({
             {drilldown.portalNameSnapshot})
           </h3>
           <p>
+            {drilldown.referenceId ? (
+              <>
+                Ref:{" "}
+                <span className="admin-rki-mono">{drilldown.referenceId}</span>{" "}
+                ·{" "}
+              </>
+            ) : null}
             File: <span className="admin-rki-mono">{drilldown.manifest.fileName}</span>{" "}
             · SHA-256:{" "}
             <code className="admin-rki-mono">
@@ -613,16 +615,7 @@ export function AdminReportsSection({
     </section>
   ) : null;
 
-  return (
-    <PlotReveal
-      phase={phase}
-      step={4}
-      reducedMotion={reducedMotion}
-      ready={!loadingReports}
-      specCode="SEC-02 · REPORTS"
-      blueprintTitle="Daily Operations Reports"
-    >
-      {drilldownPane ? (
+  return drilldownPane ? (
         <AdminSplitPane
           orientation="horizontal"
           ariaLabel="Resize daily reports list and session drill-down inspector"
@@ -637,7 +630,5 @@ export function AdminReportsSection({
         />
       ) : (
         sessionsListPane
-      )}
-    </PlotReveal>
-  );
+      );
 }

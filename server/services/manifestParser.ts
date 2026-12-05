@@ -31,6 +31,8 @@ const AWB_HEADERS = new Set([
   "tracking number",
   "tracking no",
   "tracking id",
+  "tracking ids",
+  "shipment tracking id",
   "waybill",
   "waybill number",
   "waybill no",
@@ -255,6 +257,7 @@ function inspectZipArchiveLimits(
 export function extractValidatedAwbs(
   rows: string[][],
   maxRows: number,
+  allowEmpty = false,
 ): { awbs: string[]; duplicates: number; invalid: number } {
   const nonEmpty = rows
     .map((row) => row.map((cell) => String(cell ?? "").trim()))
@@ -308,7 +311,7 @@ export function extractValidatedAwbs(
     unique.add(awb);
   }
 
-  if (!unique.size) {
+  if (!unique.size && !allowEmpty) {
     throw new ManifestValidationError(
       "No valid alphanumeric (A-Z, 0-9) AWBs found in manifest.",
     );
@@ -415,25 +418,58 @@ export async function parseUploadedManifest(params: {
   const arrayBuffer = Uint8Array.from(params.buffer).buffer;
   await workbook.xlsx.load(arrayBuffer);
 
-  const sheet = workbook.worksheets[0];
-  if (!sheet) {
+  if (!workbook.worksheets.length) {
     throw new ManifestValidationError("No worksheet found inside XLSX file.");
   }
 
-  if (sheet.rowCount > params.maxRows + 5) {
+  const combined = new Set<string>();
+  let duplicates = 0;
+  let invalid = 0;
+  let totalRows = 0;
+
+  for (const sheet of workbook.worksheets) {
+    if (sheet.rowCount > params.maxRows + 5) {
+      throw new ManifestValidationError(
+        `XLSX worksheet "${sheet.name}" exceeds maximum allowed limit of ${params.maxRows.toLocaleString()} rows.`,
+        400,
+        "ROW_LIMIT_EXCEEDED",
+      );
+    }
+
+    const rows: string[][] = [];
+    sheet.eachRow({ includeEmpty: false }, (row) => {
+      const values = row.values as unknown[];
+      rows.push(Array.from(values.slice(1), (cell) => extractCellText(cell)));
+    });
+    if (!rows.length) continue;
+    const hasOrderIdOnlyHeader = rows.some((row) => row.some((cell) => normalizeHeader(cell) === "order id")) && !rows.some((row) => row.some((cell) => AWB_HEADERS.has(normalizeHeader(cell))));
+    if (hasOrderIdOnlyHeader) {
+      totalRows += rows.length;
+      continue;
+    }
+    totalRows += rows.length;
+    if (totalRows > params.maxRows + workbook.worksheets.length) {
+      throw new ManifestValidationError(
+        `XLSX workbook exceeds maximum allowed limit of ${params.maxRows.toLocaleString()} data rows.`,
+        400,
+        "ROW_LIMIT_EXCEEDED",
+      );
+    }
+
+    const extracted = extractValidatedAwbs(rows, params.maxRows, true);
+    invalid += extracted.invalid;
+    duplicates += extracted.duplicates;
+    for (const awb of extracted.awbs) {
+      if (combined.has(awb)) duplicates++;
+      else combined.add(awb);
+    }
+  }
+
+  if (!combined.size) {
     throw new ManifestValidationError(
-      `XLSX worksheet exceeds maximum allowed limit of ${params.maxRows.toLocaleString()} rows.`,
-      400,
-      "ROW_LIMIT_EXCEEDED",
+      "No valid alphanumeric (A-Z, 0-9) AWBs found in any worksheet.",
     );
   }
 
-  const rows: string[][] = [];
-  sheet.eachRow({ includeEmpty: false }, (row) => {
-    const values = row.values as unknown[];
-    rows.push(Array.from(values.slice(1), (cell) => extractCellText(cell)));
-  });
-
-  const extracted = extractValidatedAwbs(rows, params.maxRows);
-  return { ...extracted, sanitizedFilename, extension: "xlsx" };
+  return { awbs: [...combined], duplicates, invalid, sanitizedFilename, extension: "xlsx" };
 }

@@ -194,6 +194,39 @@ describe("readManifest", () => {
     });
   });
 
+  it("parses AWBs from every worksheet and ignores header-only worksheets", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const amazon = workbook.addWorksheet("Amazon 4");
+    amazon.addRow(["Shipment Tracking ID"]);
+    amazon.addRow(["375934790342"]);
+    const empty = workbook.addWorksheet("Amazon Normal 4");
+    empty.addRow(["Tracking IDS"]);
+    const myntra = workbook.addWorksheet("Myntra 4");
+    myntra.addRow(["Tracking IDS"]);
+    myntra.addRow(["MYEC1130758403"]);
+    const flipkart = workbook.addWorksheet("Flipkart 4");
+    flipkart.addRow(["Tracking ID"]);
+    flipkart.addRow(["FMPC6824146504"]);
+    const ekka = workbook.addWorksheet("EKKA Bluedart 4");
+    ekka.addRow(["Order ID"]);
+    ekka.addRow(["AN192604"]);
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const result = await readManifest(makeTestFile(
+      buffer,
+      "multi-sheet.xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ));
+
+    expect(result.awbs).toEqual([
+      "375934790342",
+      "MYEC1130758403",
+      "FMPC6824146504",
+    ]);
+    expect(result.duplicates).toBe(0);
+    expect(result.invalid).toBe(0);
+  });
+
   it("rejects XLSM macro-enabled workbooks cleanly", async () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("MacroManifest");

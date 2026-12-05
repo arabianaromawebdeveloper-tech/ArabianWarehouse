@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import {
   generateOpaqueToken,
@@ -205,6 +206,7 @@ export function registerAdminRoutes(
 
     const sessionsQuery = `SELECT
          s.id,
+         s.reference_id,
          s.manifest_id,
          s.portal_slot,
          s.portal_name_snapshot,
@@ -249,6 +251,7 @@ export function registerAdminRoutes(
 
     const sessionsRes = await db.query<{
       id: string;
+      reference_id: string;
       manifest_id: string;
       portal_slot: number;
       portal_name_snapshot: string;
@@ -282,6 +285,7 @@ export function registerAdminRoutes(
 
     const taskHistoryRes = await db.query<{
       id: string;
+      reference_id: string;
       scan_session_id: string;
       portal_slot: number;
       portal_name_snapshot: string;
@@ -301,6 +305,7 @@ export function registerAdminRoutes(
     }>(
       `SELECT
          t.id,
+         s.reference_id,
          t.scan_session_id,
          t.portal_slot,
          t.portal_name_snapshot,
@@ -333,6 +338,7 @@ export function registerAdminRoutes(
 
     const allMappedSessions = sessionsRes.rows.map((s) => ({
       id: s.id,
+      referenceId: s.reference_id,
       manifestId: s.manifest_id,
       portalSlot: s.portal_slot,
       portalNameAtUpload: s.portal_name_snapshot,
@@ -406,6 +412,7 @@ export function registerAdminRoutes(
       sessions: allMappedSessions,
       taskHistory: taskHistoryRes.rows.map((t) => ({
         id: t.id,
+        referenceId: t.reference_id,
         scanSessionId: t.scan_session_id,
         portalSlot: t.portal_slot,
         portalNameSnapshot: t.portal_name_snapshot,
@@ -521,6 +528,7 @@ export function registerAdminRoutes(
 
     const rowsRes = await db.query<{
       id: string;
+      reference_id: string;
       scan_session_id: string;
       portal_slot: number;
       portal_name_snapshot: string;
@@ -540,6 +548,7 @@ export function registerAdminRoutes(
     }>(
       `SELECT
          t.id,
+         s.reference_id,
          t.scan_session_id,
          t.portal_slot,
          t.portal_name_snapshot,
@@ -574,6 +583,7 @@ export function registerAdminRoutes(
       totalCount: Number(totalRes.rows[0]?.total_count ?? 0),
       items: rowsRes.rows.map((t) => ({
         id: t.id,
+        referenceId: t.reference_id,
         scanSessionId: t.scan_session_id,
         portalSlot: t.portal_slot,
         portalNameSnapshot: t.portal_name_snapshot,
@@ -669,6 +679,7 @@ export function registerAdminRoutes(
 
     const sessionsRes = await db.query<{
       id: string;
+      reference_id: string;
       manifest_id: string;
       portal_slot: number;
       portal_name_snapshot: string;
@@ -700,6 +711,7 @@ export function registerAdminRoutes(
     }>(
       `SELECT
          s.id,
+         s.reference_id,
          s.manifest_id,
          s.portal_slot,
          s.portal_name_snapshot,
@@ -748,6 +760,7 @@ export function registerAdminRoutes(
         .filter((s) => s.portal_slot === p.slot_number)
         .map((s) => ({
           id: s.id,
+          referenceId: s.reference_id,
           manifestId: s.manifest_id,
           portalSlot: s.portal_slot,
           portalNameAtUpload: s.portal_name_snapshot,
@@ -819,6 +832,7 @@ export function registerAdminRoutes(
 
     const sessRes = await db.query<{
       id: string;
+      reference_id: string;
       manifest_id: string;
       portal_slot: number;
       portal_name_snapshot: string;
@@ -976,6 +990,7 @@ export function registerAdminRoutes(
     return {
       session: {
         id: s.id,
+        referenceId: s.reference_id,
         manifestId: s.manifest_id,
         portalSlot: s.portal_slot,
         portalNameSnapshot: s.portal_name_snapshot,
@@ -1016,6 +1031,7 @@ export function registerAdminRoutes(
         })),
         manifest: {
           id: s.manifest_id,
+          referenceId: s.reference_id,
           fileName: s.original_filename,
           mimeType: s.mime_type,
           fileSizeBytes: Number(s.file_size_bytes),
@@ -1172,7 +1188,7 @@ export function registerAdminRoutes(
       params.push(`%${escapeLikePattern(searchRaw)}%`);
       const p = `$${params.length}`;
       whereParts.push(
-        `(i.awb ILIKE ${p} ESCAPE '\\' OR m.original_filename ILIKE ${p} ESCAPE '\\' OR m.uploaded_by_user_id_snapshot ILIKE ${p} ESCAPE '\\' OR COALESCE(u.user_id, '') ILIKE ${p} ESCAPE '\\')`,
+        `(i.awb ILIKE ${p} ESCAPE '\\' OR m.reference_id ILIKE ${p} ESCAPE '\\' OR m.original_filename ILIKE ${p} ESCAPE '\\' OR m.uploaded_by_user_id_snapshot ILIKE ${p} ESCAPE '\\' OR COALESCE(u.user_id, '') ILIKE ${p} ESCAPE '\\')`,
       );
     }
 
@@ -1190,6 +1206,7 @@ export function registerAdminRoutes(
     const listParams = [...params, page.limit, page.offset];
     const itemsRes = await db.query<{
       manifest_id: string;
+      reference_id: string;
       session_id: string;
       session_status: "ACTIVE" | "COMPLETED";
       portal_name_snapshot: string;
@@ -1205,6 +1222,7 @@ export function registerAdminRoutes(
     }>(
       `SELECT
          s.manifest_id,
+         s.reference_id,
          s.id AS session_id,
          s.status AS session_status,
          s.portal_name_snapshot,
@@ -1248,6 +1266,7 @@ export function registerAdminRoutes(
       },
       items: itemsRes.rows.map((r) => ({
         manifestId: r.manifest_id,
+        referenceId: r.reference_id,
         sessionId: r.session_id,
         sessionStatus: r.session_status,
         portalNameSnapshot: r.portal_name_snapshot,
@@ -1392,7 +1411,7 @@ export function registerAdminRoutes(
       params.push(`%${escapeLikePattern(searchRaw)}%`);
       const p = `$${params.length}`;
       whereParts.push(
-        `(e.awb ILIKE ${p} ESCAPE '\\' OR e.user_id_snapshot ILIKE ${p} ESCAPE '\\' OR m.original_filename ILIKE ${p} ESCAPE '\\')`,
+        `(e.awb ILIKE ${p} ESCAPE '\\' OR m.reference_id ILIKE ${p} ESCAPE '\\' OR e.user_id_snapshot ILIKE ${p} ESCAPE '\\' OR m.original_filename ILIKE ${p} ESCAPE '\\')`,
       );
     }
 
@@ -1409,6 +1428,7 @@ export function registerAdminRoutes(
     const listParams = [...params, page.limit, page.offset];
     const eventsRes = await db.query<{
       id: string | number;
+      reference_id: string;
       client_event_id: string;
       scan_session_id: string;
       manifest_id: string;
@@ -1426,6 +1446,7 @@ export function registerAdminRoutes(
     }>(
       `SELECT
          e.id,
+         s.reference_id,
          e.client_event_id,
          e.scan_session_id,
          e.manifest_id,
@@ -1471,6 +1492,7 @@ export function registerAdminRoutes(
       },
       events: eventsRes.rows.map((e) => ({
         id: Number(e.id),
+        referenceId: e.reference_id,
         clientEventId: e.client_event_id,
         scanSessionId: e.scan_session_id,
         manifestId: e.manifest_id,
@@ -1504,11 +1526,12 @@ export function registerAdminRoutes(
       }
 
       const res = await db.query<{
+        reference_id: string;
         original_filename: string;
         mime_type: string;
         storage_object_key: string;
       }>(
-        `SELECT original_filename, mime_type, storage_object_key
+        `SELECT reference_id, original_filename, mime_type, storage_object_key
          FROM manifest_uploads WHERE id = $1 LIMIT 1`,
         [manifestId],
       );
@@ -1523,11 +1546,21 @@ export function registerAdminRoutes(
         actorUserId: authUser.id,
         targetUserId: null,
         action: "MANIFEST_DOWNLOADED",
-        newValue: { manifestId, filename: manifest.original_filename },
+        newValue: {
+          manifestId,
+          referenceId: manifest.reference_id,
+          originalFilename: manifest.original_filename,
+        },
         ipAddress: getClientIp(request),
       });
 
-      const safeName = sanitizeOriginalFilename(manifest.original_filename);
+      const sanitizedOrig = sanitizeOriginalFilename(manifest.original_filename);
+      const ext = path.extname(sanitizedOrig).toLowerCase();
+      const safeExt =
+        ext === ".csv" || ext === ".txt" || ext === ".xlsx" ? ext : ".csv";
+      const safeName = sanitizeOriginalFilename(
+        manifest.reference_id ? `${manifest.reference_id}${safeExt}` : sanitizedOrig,
+      );
       return reply
         .header("X-Content-Type-Options", "nosniff")
         .header(

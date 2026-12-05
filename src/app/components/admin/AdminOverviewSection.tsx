@@ -18,12 +18,8 @@ import type {
   ManagedUserDto,
   PortalDto,
 } from "../../auth/types";
-import type { PlotPhase } from "../../ui/usePlotPhase";
-import { PlotCountUp, PlotReveal } from "../PlotReveal";
 
 interface AdminOverviewSectionProps {
-  phase: PlotPhase;
-  reducedMotion: boolean;
   reportsReady: boolean;
   loadingOverview: boolean;
   usersReady: boolean;
@@ -40,8 +36,6 @@ interface AdminOverviewSectionProps {
 }
 
 export function AdminOverviewSection({
-  phase,
-  reducedMotion,
   reportsReady,
   loadingOverview,
   usersReady,
@@ -186,14 +180,6 @@ export function AdminOverviewSection({
         </div>
       </section>
 
-      <PlotReveal
-        phase={phase}
-        step={3}
-        reducedMotion={reducedMotion}
-        ready={reportsReady}
-        specCode="SEC-01 · METRICS"
-        blueprintTitle="Operational Telemetry"
-      >
         <section className="admin-rki-kpi-grid" aria-label="Operational summary">
           <div className="admin-rki-kpi-card accent-teal">
             <div className="admin-rki-kpi-top">
@@ -203,12 +189,9 @@ export function AdminOverviewSection({
               </span>
             </div>
             <div className="admin-rki-kpi-value">
-              <PlotCountUp
-                value={totalSessions}
-                ready={reportsReady}
-                phase={phase}
-                reducedMotion={reducedMotion}
-              />
+              <span className="admin-rki-mono-num">
+                {reportsReady ? totalSessions.toLocaleString() : "—"}
+              </span>
             </div>
             <div className="admin-rki-kpi-sub">
               {activeSessions} active · {completedSessions} completed (
@@ -224,12 +207,9 @@ export function AdminOverviewSection({
               </span>
             </div>
             <div className="admin-rki-kpi-value">
-              <PlotCountUp
-                value={activeUsers}
-                ready={usersReady}
-                phase={phase}
-                reducedMotion={reducedMotion}
-              />
+              <span className="admin-rki-mono-num">
+                {usersReady ? activeUsers.toLocaleString() : "—"}
+              </span>
             </div>
             <div className="admin-rki-kpi-sub">
               {usersReady
@@ -246,12 +226,9 @@ export function AdminOverviewSection({
               </span>
             </div>
             <div className="admin-rki-kpi-value">
-              <PlotCountUp
-                value={acceptedTotal}
-                ready={reportsReady}
-                phase={phase}
-                reducedMotion={reducedMotion}
-              />
+              <span className="admin-rki-mono-num">
+                {reportsReady ? acceptedTotal.toLocaleString() : "—"}
+              </span>
             </div>
             <div className="admin-rki-kpi-sub">
               {scannedTotal.toLocaleString()} / {totalAwbs.toLocaleString()} manifest AWBs
@@ -266,12 +243,9 @@ export function AdminOverviewSection({
               </span>
             </div>
             <div className="admin-rki-kpi-value">
-              <PlotCountUp
-                value={exceptionTotal}
-                ready={reportsReady}
-                phase={phase}
-                reducedMotion={reducedMotion}
-              />
+              <span className="admin-rki-mono-num">
+                {reportsReady ? exceptionTotal.toLocaleString() : "—"}
+              </span>
             </div>
             <div className="admin-rki-kpi-sub">
               {duplicateTotal} dup · {invalidTotal} inv · {unknownTotal} unk
@@ -286,29 +260,16 @@ export function AdminOverviewSection({
               </span>
             </div>
             <div className="admin-rki-kpi-value">
-              <PlotCountUp
-                value={activePortals}
-                ready={reportsReady || portals.length > 0}
-                phase={phase}
-                reducedMotion={reducedMotion}
-                suffix=" / 5"
-              />
+              <span className="admin-rki-mono-num">
+                {reportsReady || portals.length > 0 ? `${activePortals.toLocaleString()} / 5` : "—"}
+              </span>
             </div>
             <div className="admin-rki-kpi-sub">
               {Math.max(0, 5 - activePortals)} inactive slot placeholder(s)
             </div>
           </div>
         </section>
-      </PlotReveal>
 
-      <PlotReveal
-        phase={phase}
-        step={4}
-        reducedMotion={reducedMotion}
-        ready={reportsReady}
-        specCode="SEC-02 · OPERATIONS"
-        blueprintTitle="Sessions & Portal Health"
-      >
         <div className="admin-rki-overview-split">
           <section className="admin-rki-card">
             <div className="admin-rki-card-head">
@@ -355,7 +316,7 @@ export function AdminOverviewSection({
                   <thead>
                     <tr>
                       <th>Portal Snapshot</th>
-                      <th>Manifest File</th>
+                      <th>Reference ID / File</th>
                       <th>Date</th>
                       <th>Uploaded By</th>
                       <th>Progress</th>
@@ -376,10 +337,20 @@ export function AdminOverviewSection({
                             Slot {s.portalSlot}: {s.portalNameAtUpload}
                           </td>
                           <td
-                            data-label="Manifest File"
+                            data-label="Reference ID / File"
                             className="admin-rki-mono"
                           >
-                            {s.fileName}
+                            {s.referenceId && <div>{s.referenceId}</div>}
+                            <div
+                              style={{
+                                fontSize: s.referenceId ? "11px" : undefined,
+                                color: s.referenceId
+                                  ? "var(--rki-text-muted)"
+                                  : undefined,
+                              }}
+                            >
+                              {s.fileName}
+                            </div>
                           </td>
                           <td data-label="Date" className="admin-rki-mono">
                             {s.reportDate ?? "—"}
@@ -527,16 +498,7 @@ export function AdminOverviewSection({
             )}
           </section>
         </div>
-      </PlotReveal>
 
-      <PlotReveal
-        phase={phase}
-        step={5}
-        reducedMotion={reducedMotion}
-        ready={reportsReady}
-        specCode="SEC-03 · TASK OUTCOMES"
-        blueprintTitle="Task Completion & Pending History"
-      >
         <section
           className="admin-rki-card"
           aria-label="Task Completion History"
@@ -620,6 +582,9 @@ export function AdminOverviewSection({
                           )}
                       </td>
                       <td data-label="Session &amp; Manifest">
+                        {item.referenceId && (
+                          <div className="admin-rki-mono">{item.referenceId}</div>
+                        )}
                         <div className="admin-rki-mono">{item.fileName}</div>
                         {item.scanSessionId && (
                           <div
@@ -664,7 +629,6 @@ export function AdminOverviewSection({
             </section>
           )}
         </section>
-      </PlotReveal>
     </>
   );
 }

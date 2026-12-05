@@ -13,13 +13,14 @@ import {
   type ParsedManifest,
   parseUploadedManifest,
 } from "../services/manifestParser.js";
+import { allocateDailyReferenceId } from "../services/referenceId.js";
 import {
   getAuthoritativeCounts,
   processServerScanEvent,
   ScanDomainError,
   type ScanRequestInput,
 } from "../services/scanProcessor.js";
-import { recordSecurityEvent } from "../services/securityLog.js";
+import { recordAccountAudit, recordSecurityEvent } from "../services/securityLog.js";
 import { formatReportDate, getStationTimezone } from "../services/timezone.js";
 import type { ObjectStorage } from "../storage/objectStorage.js";
 
@@ -40,6 +41,7 @@ export function registerSessionRoutes(
     const ua = String(request.headers["user-agent"] ?? "");
 
     let portalSlotRaw: string | undefined;
+    let clientRequestIdRaw: string | undefined;
     let conflictingTargetId = false;
     let fileBuffer: Buffer | null = null;
     let filename = "";
@@ -50,6 +52,8 @@ export function registerSessionRoutes(
       for await (const part of parts) {
         if (part.type === "field" && part.fieldname === "portalSlot") {
           portalSlotRaw = String(part.value ?? "").trim();
+        } else if (part.type === "field" && part.fieldname === "clientRequestId") {
+          clientRequestIdRaw = String(part.value ?? "").trim();
         } else if (
           part.type === "field" &&
           (part.fieldname === "scanSessionId" ||
@@ -111,6 +115,16 @@ export function registerSessionRoutes(
       return reply.code(400).send({ error: "Manifest file is required." });
     }
 
+    let uploadClientRequestId: string | null = null;
+    if (clientRequestIdRaw) {
+      if (!UUID_REGEX.test(clientRequestIdRaw)) {
+        return reply
+          .code(400)
+          .send({ error: "clientRequestId must be a valid UUID." });
+      }
+      uploadClientRequestId = clientRequestIdRaw;
+    }
+
     const portalRes = await db.query<{
       slot_number: number;
       code: string;
@@ -153,33 +167,139 @@ export function registerSessionRoutes(
       throw error;
     }
 
-    const stored = await storage.putPrivateObject(
-      fileBuffer,
-      mimeType || "application/octet-stream",
-    );
+    const payloadSha256 = crypto
+      .createHash("sha256")
+      .update(fileBuffer)
+      .digest("hex");
     const stationTimezone = await getStationTimezone(db, config.stationTimezone);
     const now = new Date();
     const reportDate = formatReportDate(now, stationTimezone);
-    const manifestId = crypto.randomUUID();
-    const scanSessionId = crypto.randomUUID();
 
-    await db.withTransaction(async (tx) => {
+    const txOutcome = await db.withTransaction(async (tx) => {
+      if (uploadClientRequestId) {
+        const replayRes = await tx.query<{
+          manifest_id: string;
+          reference_id: string;
+          portal_slot: number;
+          portal_name_snapshot: string;
+          portal_code_snapshot: string;
+          file_sha256: string;
+          original_filename: string;
+          total_awbs: number;
+          manifest_duplicates_ignored: number;
+          manifest_invalid_ignored: number;
+          uploaded_at: string | Date;
+          report_date: string | Date;
+          session_id: string;
+          session_status: "ACTIVE" | "COMPLETED";
+        }>(
+          `SELECT
+             m.id AS manifest_id,
+             m.reference_id,
+             m.portal_slot,
+             m.portal_name_snapshot,
+             m.portal_code_snapshot,
+             m.file_sha256,
+             m.original_filename,
+             m.total_awbs,
+             m.manifest_duplicates_ignored,
+             m.manifest_invalid_ignored,
+             m.uploaded_at,
+             m.report_date,
+             s.id AS session_id,
+             s.status AS session_status
+           FROM manifest_uploads m
+           INNER JOIN scan_sessions s ON s.manifest_id = m.id
+           WHERE m.uploaded_by = $1 AND m.client_request_id = $2
+           LIMIT 1`,
+          [authUser.id, uploadClientRequestId],
+        );
+
+        const existing = replayRes.rows[0];
+        if (existing) {
+          if (
+            existing.portal_slot !== portal.slot_number ||
+            existing.file_sha256 !== payloadSha256
+          ) {
+            return {
+              kind: "conflict" as const,
+              error:
+                "Idempotency key already used for a different manifest upload.",
+            };
+          }
+
+          const awbsRes = await tx.query<{ awb: string }>(
+            `SELECT awb FROM scan_session_items
+             WHERE scan_session_id = $1
+             ORDER BY line_order ASC`,
+            [existing.session_id],
+          );
+          const replayCounts = await getAuthoritativeCounts(
+            tx,
+            existing.session_id,
+          );
+          const replayDate =
+            existing.report_date instanceof Date
+              ? existing.report_date.toISOString().slice(0, 10)
+              : String(existing.report_date).slice(0, 10);
+
+          return {
+            kind: "replay" as const,
+            manifestId: existing.manifest_id,
+            sessionId: existing.session_id,
+            referenceId: existing.reference_id,
+            fileName: existing.original_filename,
+            totalAwbs: Number(existing.total_awbs),
+            duplicatesIgnored: Number(existing.manifest_duplicates_ignored),
+            invalidIgnored: Number(existing.manifest_invalid_ignored),
+            sha256: existing.file_sha256,
+            uploadedAt: new Date(existing.uploaded_at).toISOString(),
+            reportDate: replayDate,
+            portalSlot: existing.portal_slot,
+            portalName: existing.portal_name_snapshot,
+            portalCode: existing.portal_code_snapshot,
+            status: existing.session_status,
+            awbs: awbsRes.rows.map((r) => r.awb),
+            counts: replayCounts,
+          };
+        }
+      }
+
+      const manifestId = crypto.randomUUID();
+      const scanSessionId = crypto.randomUUID();
+      const allocated = await allocateDailyReferenceId(tx, {
+        portalSlot: portal.slot_number,
+        portalCode: portal.code,
+        portalName: portal.name,
+        reportDate,
+      });
+
+      const stored = await storage.putPrivateObject(
+        fileBuffer,
+        mimeType || "application/octet-stream",
+        { objectKey: `manifests/${allocated.referenceId}` },
+      );
+
       await tx.query(
         `INSERT INTO manifest_uploads (
-           id, portal_slot, portal_name_snapshot, portal_code_snapshot,
+           id, reference_id, client_request_id,
+           portal_slot, portal_name_snapshot, portal_code_snapshot,
            original_filename, mime_type, file_size_bytes, file_sha256,
            storage_driver, storage_object_key, total_awbs,
            manifest_duplicates_ignored, manifest_invalid_ignored,
            uploaded_by, uploaded_by_user_id_snapshot, uploaded_at, report_date
          ) VALUES (
-           $1, $2, $3, $4,
-           $5, $6, $7, $8,
-           $9, $10, $11,
-           $12, $13,
-           $14, $15, $16, $17
+           $1, $2, $3,
+           $4, $5, $6,
+           $7, $8, $9, $10,
+           $11, $12, $13,
+           $14, $15,
+           $16, $17, $18, $19
          )`,
         [
           manifestId,
+          allocated.referenceId,
+          uploadClientRequestId,
           portal.slot_number,
           portal.name,
           portal.code,
@@ -218,11 +338,12 @@ export function registerSessionRoutes(
 
       await tx.query(
         `INSERT INTO scan_sessions (
-           id, manifest_id, portal_slot, portal_name_snapshot, portal_code_snapshot,
-           report_date, created_by, created_by_user_id_snapshot, status, created_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9)`,
+           id, reference_id, manifest_id, portal_slot, portal_name_snapshot, portal_code_snapshot,
+           report_date, created_by, created_by_user_id_snapshot, status, started_at, created_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ACTIVE', $10, $10)`,
         [
           scanSessionId,
+          allocated.referenceId,
           manifestId,
           portal.slot_number,
           portal.name,
@@ -248,30 +369,94 @@ export function registerSessionRoutes(
           values,
         );
       }
+
+      const freshCounts = await getAuthoritativeCounts(tx, scanSessionId);
+
+      return {
+        kind: "created" as const,
+        manifestId,
+        sessionId: scanSessionId,
+        referenceId: allocated.referenceId,
+        objectKey: stored.objectKey,
+        sha256: stored.sha256,
+        counts: freshCounts,
+      };
     });
 
-    const counts = await getAuthoritativeCounts(db, scanSessionId);
+    if (txOutcome.kind === "conflict") {
+      return reply.code(409).send({ error: txOutcome.error });
+    }
+
+    if (txOutcome.kind === "replay") {
+      return reply.code(200).send({
+        idempotentReplay: true,
+        referenceId: txOutcome.referenceId,
+        manifest: {
+          id: txOutcome.manifestId,
+          referenceId: txOutcome.referenceId,
+          fileName: txOutcome.fileName,
+          totalAwbs: txOutcome.totalAwbs,
+          duplicatesIgnored: txOutcome.duplicatesIgnored,
+          invalidIgnored: txOutcome.invalidIgnored,
+          sha256: txOutcome.sha256,
+          uploadedAt: txOutcome.uploadedAt,
+          reportDate: txOutcome.reportDate,
+        },
+        session: {
+          id: txOutcome.sessionId,
+          referenceId: txOutcome.referenceId,
+          portalSlot: txOutcome.portalSlot,
+          portalName: txOutcome.portalName,
+          portalCode: txOutcome.portalCode,
+          status: txOutcome.status,
+          reportDate: txOutcome.reportDate,
+          awbs: txOutcome.awbs,
+          counts: txOutcome.counts,
+        },
+      });
+    }
+
+    await recordAccountAudit(db, {
+      actorUserId: authUser.id,
+      targetUserId: null,
+      action: "MANIFEST_UPLOADED",
+      newValue: {
+        referenceId: txOutcome.referenceId,
+        manifestId: txOutcome.manifestId,
+        scanSessionId: txOutcome.sessionId,
+        portalSlot: portal.slot_number,
+        portalCode: portal.code,
+        storageObjectKey: txOutcome.objectKey,
+        totalAwbs: parsed.awbs.length,
+        originalFilename: parsed.sanitizedFilename,
+      },
+      ipAddress: ip,
+    });
 
     return reply.code(201).send({
+      idempotentReplay: false,
+      referenceId: txOutcome.referenceId,
       manifest: {
-        id: manifestId,
+        id: txOutcome.manifestId,
+        referenceId: txOutcome.referenceId,
         fileName: parsed.sanitizedFilename,
         totalAwbs: parsed.awbs.length,
         duplicatesIgnored: parsed.duplicates,
         invalidIgnored: parsed.invalid,
-        sha256: stored.sha256,
+        sha256: txOutcome.sha256,
         uploadedAt: now.toISOString(),
         reportDate,
       },
       session: {
-        id: scanSessionId,
+        id: txOutcome.sessionId,
+        referenceId: txOutcome.referenceId,
         portalSlot: portal.slot_number,
         portalName: portal.name,
         portalCode: portal.code,
         status: "ACTIVE",
         reportDate,
         awbs: parsed.awbs,
-        counts,
+        counts: txOutcome.counts,
       },
     });
   });
@@ -352,6 +537,7 @@ export function registerSessionRoutes(
 
     const res = await db.query<{
       id: string;
+      reference_id: string;
       manifest_id: string;
       portal_slot: number;
       portal_name_snapshot: string;
@@ -373,7 +559,7 @@ export function registerSessionRoutes(
       latest_task_by_display_name: string | null;
     }>(
       `SELECT
-         s.id, s.manifest_id, s.portal_slot, s.portal_name_snapshot, s.portal_code_snapshot,
+         s.id, s.reference_id, s.manifest_id, s.portal_slot, s.portal_name_snapshot, s.portal_code_snapshot,
          s.report_date, s.created_by_user_id_snapshot, s.status, s.started_at, s.completed_at, s.created_at,
          m.original_filename, m.total_awbs,
          (SELECT COUNT(*)::int FROM scan_session_items i WHERE i.scan_session_id = s.id AND i.status = 'SCANNED') AS scanned_count,
@@ -401,6 +587,7 @@ export function registerSessionRoutes(
     return {
       sessions: res.rows.map((r) => ({
         id: r.id,
+        referenceId: r.reference_id,
         manifestId: r.manifest_id,
         portalSlot: r.portal_slot,
         portalName: r.portal_name_snapshot,
@@ -444,6 +631,7 @@ export function registerSessionRoutes(
 
       const sessRes = await db.query<{
         id: string;
+        reference_id: string;
         manifest_id: string;
         portal_slot: number;
         portal_name_snapshot: string;
@@ -525,6 +713,7 @@ export function registerSessionRoutes(
       return {
         session: {
           id: session.id,
+          referenceId: session.reference_id,
           manifestId: session.manifest_id,
           portalSlot: session.portal_slot,
           portalName: session.portal_name_snapshot,
@@ -720,6 +909,7 @@ export function registerSessionRoutes(
     const txResult = await db.withTransaction(async (tx) => {
       const sessRes = await tx.query<{
         id: string;
+        reference_id: string;
         created_by: string;
         portal_slot: number;
         portal_name_snapshot: string;
@@ -728,7 +918,7 @@ export function registerSessionRoutes(
         status: "ACTIVE" | "COMPLETED";
         completed_at: string | Date | null;
       }>(
-        `SELECT s.id, s.created_by, s.portal_slot, s.portal_name_snapshot, s.portal_code_snapshot,
+        `SELECT s.id, s.reference_id, s.created_by, s.portal_slot, s.portal_name_snapshot, s.portal_code_snapshot,
                 m.original_filename, s.status, s.completed_at
          FROM scan_sessions s
          INNER JOIN manifest_uploads m ON m.id = s.manifest_id
@@ -790,6 +980,7 @@ export function registerSessionRoutes(
               : null,
             taskEvent: {
               id: replay.id,
+              referenceId: sessionRow.reference_id,
               scanSessionId: replay.scan_session_id,
               fileName: sessionRow.original_filename,
               portalSlot: replay.portal_slot,
@@ -818,16 +1009,17 @@ export function registerSessionRoutes(
       const eventId = crypto.randomUUID();
       const inserted = await tx.query<{ recorded_at: string | Date }>(
         `INSERT INTO scan_session_task_events (
-           id, client_request_id, scan_session_id, portal_slot,
+           id, client_request_id, scan_session_id, reference_id, portal_slot,
            portal_name_snapshot, portal_code_snapshot,
            task_status, reason, remarks,
            actor_user_id, actor_user_id_snapshot, actor_display_name_snapshot
-         ) VALUES ($1, $2, $3, $4, $5, $6, 'COMPLETED', $7, $8, $9, $10, $11)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'COMPLETED', $8, $9, $10, $11, $12)
          RETURNING recorded_at`,
         [
           eventId,
           clientRequestId,
           sessionId,
+          sessionRow.reference_id,
           sessionRow.portal_slot,
           sessionRow.portal_name_snapshot,
           sessionRow.portal_code_snapshot,
@@ -859,6 +1051,7 @@ export function registerSessionRoutes(
         completedAt: completedAtIso,
         taskEvent: {
           id: eventId,
+          referenceId: sessionRow.reference_id,
           scanSessionId: sessionId,
           fileName: sessionRow.original_filename,
           portalSlot: sessionRow.portal_slot,
@@ -958,11 +1151,12 @@ export function registerSessionRoutes(
 
     const sessRes = await db.query<{
       id: string;
+      reference_id: string;
       created_by: string;
       portal_code_snapshot: string;
       report_date: string | Date;
     }>(
-      `SELECT id, created_by, portal_code_snapshot, report_date
+      `SELECT id, reference_id, created_by, portal_code_snapshot, report_date
        FROM scan_sessions WHERE id = $1 LIMIT 1`,
       [sessionId],
     );
@@ -997,8 +1191,11 @@ export function registerSessionRoutes(
         ? session.report_date.toISOString().slice(0, 10)
         : String(session.report_date).slice(0, 10);
 
+    const refBase =
+      session.reference_id ||
+      `arabian-scanner-${session.portal_code_snapshot.toLowerCase()}-${dateStr}`;
     const fileName = sanitizeDownloadFilename(
-      `arabian-scanner-${session.portal_code_snapshot.toLowerCase()}-${dateStr}-${exportType === "MISSING_CSV" ? "missing" : "all"}.csv`,
+      `${refBase}-${exportType === "MISSING_CSV" ? "missing" : "all"}.csv`,
     );
 
     const csv =
@@ -1021,12 +1218,13 @@ export function registerSessionRoutes(
     const exportId = crypto.randomUUID();
     const ins = await db.query<{ exported_at: string | Date }>(
       `INSERT INTO export_logs
-        (id, scan_session_id, exported_by, exported_by_user_id_snapshot, export_type, file_name, row_count)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+        (id, scan_session_id, reference_id, exported_by, exported_by_user_id_snapshot, export_type, file_name, row_count)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING exported_at`,
       [
         exportId,
         sessionId,
+        session.reference_id,
         authUser.id,
         authUser.userId,
         exportType,
@@ -1037,6 +1235,7 @@ export function registerSessionRoutes(
 
     return {
       exportId,
+      referenceId: session.reference_id,
       fileName,
       exportType,
       rowCount: itemsRes.rows.length,

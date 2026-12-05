@@ -1,7 +1,5 @@
 import { Layers, Save } from "lucide-react";
 import type { PortalDto } from "../../auth/types";
-import type { PlotPhase } from "../../ui/usePlotPhase";
-import { PlotReveal } from "../PlotReveal";
 
 interface PortalEditDraft {
   name: string;
@@ -10,8 +8,6 @@ interface PortalEditDraft {
 }
 
 interface AdminPortalsSectionProps {
-  phase: PlotPhase;
-  reducedMotion: boolean;
   portals: PortalDto[];
   portalEdits: Record<number, PortalEditDraft>;
   loadingPortals: boolean;
@@ -21,8 +17,6 @@ interface AdminPortalsSectionProps {
 }
 
 export function AdminPortalsSection({
-  phase,
-  reducedMotion,
   portals,
   portalEdits,
   loadingPortals,
@@ -31,14 +25,6 @@ export function AdminPortalsSection({
   onSavePortal,
 }: AdminPortalsSectionProps) {
   return (
-    <PlotReveal
-      phase={phase}
-      step={5}
-      reducedMotion={reducedMotion}
-      ready={!loadingPortals}
-      specCode="SEC-04 · PORTALS"
-      blueprintTitle="Five Permanent Portal Slots"
-    >
       <section className="admin-rki-card">
         <div className="admin-rki-card-head">
           <div>
@@ -187,6 +173,5 @@ export function AdminPortalsSection({
           </div>
         )}
       </section>
-    </PlotReveal>
   );
 }

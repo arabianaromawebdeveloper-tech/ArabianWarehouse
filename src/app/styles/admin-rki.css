@@ -95,7 +95,6 @@
   font-weight: 600;
   line-height: 1.15;
   text-align: center;
-  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .admin-rki-nav-btn:hover:not(.active) {
@@ -242,12 +241,10 @@
   height: 8px;
   border-radius: 50%;
   background: var(--rki-teal-bright);
-  box-shadow: 0 0 0 3px var(--rki-teal-soft);
 }
 
 .admin-rki-sync-dot.pending {
   background: #d97706;
-  box-shadow: 0 0 0 3px var(--rki-amber-bg);
 }
 
 .admin-rki-content {
@@ -273,11 +270,6 @@
   font-weight: 700;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
-}
-
-.admin-rki-btn:active:not(:disabled) {
-  transform: translateY(1px);
 }
 
 .admin-rki-btn:disabled {
@@ -575,7 +567,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .admin-rki-folder-btn:hover {
@@ -697,14 +688,7 @@
 .admin-rki-skeleton-bar {
   height: 14px;
   border-radius: 6px;
-  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
-  background-size: 200% 100%;
-  animation: admin-rki-shimmer 1.2s infinite linear;
-}
-
-@keyframes admin-rki-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  background: #e2e8f0;
 }
 
 /* Notification Drawer & Dialog */
@@ -820,87 +804,10 @@
   display: none;
 }
 
-/* PlotReveal Blueprint Animation System */
-.plot-reveal {
-  position: relative;
-}
-
-.plot-blueprint-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  pointer-events: none;
-  border-radius: 12px;
-  background: rgba(240, 253, 250, 0.72);
-  color: var(--rki-teal);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  padding: 10px 14px;
-  transition: opacity 0.28s ease;
-}
-
-.plot-phase-morphing .plot-blueprint-overlay {
-  opacity: 0.28;
-}
-
-.plot-blueprint-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.plot-blueprint-meta {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.plot-spec-tick {
-  font-family: var(--rki-mono);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--rki-teal);
-  letter-spacing: 0.06em;
-}
-
-.plot-outline-title {
-  font-size: 13px;
-  font-weight: 800;
-  color: transparent;
-  -webkit-text-stroke: 1px var(--rki-teal);
-  transition: color 0.3s ease;
-}
-
-.plot-phase-morphing .plot-outline-title {
-  color: var(--rki-teal);
-}
-
-.plot-content-layer {
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.plot-phase-blueprint .plot-content-layer {
-  opacity: 0.32;
-  transform: translateY(4px);
-}
-
-.plot-phase-morphing .plot-content-layer {
-  opacity: 0.85;
-  transform: translateY(1px);
-}
-
-.plot-phase-resolved .plot-content-layer {
-  opacity: 1;
-  transform: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .plot-blueprint-overlay,
-  .plot-content-layer,
-  .admin-rki-skeleton-bar {
+  .admin-rki-shell *,
+  .admin-rki-shell *::before,
+  .admin-rki-shell *::after {
     animation: none;
     transition: none;
     transform: none;

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { AuthenticatedUser } from "../auth/session.js";
-import type { DbAdapter } from "../db/types.js";
+import type { DbAdapter, DbClient } from "../db/types.js";
 import { cleanAwbCode, isValidAwb } from "./manifestParser.js";
 import { recordSecurityEvent } from "./securityLog.js";
 
@@ -356,7 +356,7 @@ export async function processServerScanEvent(
 }
 
 export async function getAuthoritativeCounts(
-  db: DbAdapter,
+  db: DbClient,
   scanSessionId: string,
 ): Promise<SessionCounts> {
   return querySessionCounts(db, scanSessionId);

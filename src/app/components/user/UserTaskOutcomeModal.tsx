@@ -6,6 +6,7 @@ interface UserTaskOutcomeModalProps {
   userId: string;
   userName: string;
   sessionId: string;
+  referenceId?: string;
   portalSlot: number;
   portalName: string;
   fileName: string;
@@ -23,6 +24,7 @@ export function UserTaskOutcomeModal({
   userId,
   userName,
   sessionId,
+  referenceId,
   portalSlot,
   portalName,
   fileName,
@@ -147,8 +149,8 @@ export function UserTaskOutcomeModal({
               </dd>
             </div>
             <div>
-              <dt>Scanning Session ID</dt>
-              <dd className="user-ops-mono">{sessionId}</dd>
+              <dt>Reference ID</dt>
+              <dd className="user-ops-mono">{referenceId || "Auto-assigned"}</dd>
             </div>
             <div>
               <dt>Manifest Filename</dt>

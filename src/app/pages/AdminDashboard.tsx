@@ -8,7 +8,6 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
-  Play,
   ScanBarcode,
   ShieldAlert,
   Users,
@@ -40,13 +39,11 @@ import {
   AdminNotificationDrawer,
   buildAdminNotifications,
 } from "../components/AdminNotificationDrawer";
-import { PlotReveal } from "../components/PlotReveal";
 import {
   buildLegacyBackupCsv,
   clearLegacyBackup,
   type LegacyBackupData,
 } from "../legacyMigration";
-import { usePlotPhase } from "../ui/usePlotPhase";
 
 type AdminTab =
   | "overview"
@@ -153,8 +150,6 @@ export default function AdminDashboard({
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [auditLimit, setAuditLimit] = useState(100);
-
-  const plot = usePlotPhase(reportsReady);
 
   const loadOverview = useCallback(async () => {
     const reqSeq = ++overviewSeqRef.current;
@@ -713,15 +708,7 @@ export default function AdminDashboard({
       </aside>
 
       <div className="admin-rki-workspace">
-        <PlotReveal
-          phase={plot.phase}
-          step={1}
-          reducedMotion={plot.reducedMotion}
-          ready={reportsReady}
-          specCode="OPS · CTRL-ROOM"
-          blueprintTitle="Admin Operations Dashboard"
-        >
-          <header className="admin-rki-topbar">
+        <header className="admin-rki-topbar">
             <div className="admin-rki-topbar-left">
               <div className="admin-rki-mobile-mark">
                 <ScanBarcode size={18} aria-hidden="true" />
@@ -788,15 +775,6 @@ export default function AdminDashboard({
 
               <button
                 type="button"
-                className="admin-rki-btn admin-rki-btn-outline admin-rki-btn-sm"
-                onClick={() => plot.replay()}
-                title="Replay PlotReveal blueprint animation without refeching APIs"
-              >
-                <Play size={14} aria-hidden="true" /> Replay
-              </button>
-
-              <button
-                type="button"
                 className="admin-rki-icon-btn"
                 aria-label="Open notifications"
                 onClick={() => setNotifOpen(true)}
@@ -820,7 +798,6 @@ export default function AdminDashboard({
               )}
             </div>
           </header>
-        </PlotReveal>
 
         <main className="admin-rki-content">
           {error && (
@@ -834,16 +811,8 @@ export default function AdminDashboard({
             </div>
           )}
 
-          <PlotReveal
-            phase={plot.phase}
-            step={2}
-            reducedMotion={plot.reducedMotion}
-            ready={reportsReady}
-          >
             {tab === "overview" && (
               <AdminOverviewSection
-                phase={plot.phase}
-                reducedMotion={plot.reducedMotion}
                 reportsReady={reportsReady}
                 loadingOverview={loadingOverview}
                 usersReady={usersReady}
@@ -862,8 +831,6 @@ export default function AdminDashboard({
 
             {tab === "reports" && (
               <AdminReportsSection
-                phase={plot.phase}
-                reducedMotion={plot.reducedMotion}
                 stationTimezone={stationTimezone}
                 reportDate={reportDate}
                 filterUserId={filterUserId}
@@ -908,8 +875,6 @@ export default function AdminDashboard({
             {tab === "portal_report" && (
               <AdminPortalReportView
                 key={`${activePortalSlot}-${activePortalSubcategory}-${inspectedSession?.id ?? "all"}`}
-                phase={plot.phase}
-                reducedMotion={plot.reducedMotion}
                 portal={selectedPortalObj}
                 subcategory={activePortalSubcategory}
                 reportDate={reportDate}
@@ -940,8 +905,6 @@ export default function AdminDashboard({
 
             {tab === "users" && (
               <AdminUsersSection
-                phase={plot.phase}
-                reducedMotion={plot.reducedMotion}
                 currentUser={currentUser}
                 stationTimezone={stationTimezone}
                 users={users}
@@ -964,8 +927,6 @@ export default function AdminDashboard({
 
             {tab === "portals" && (
               <AdminPortalsSection
-                phase={plot.phase}
-                reducedMotion={plot.reducedMotion}
                 portals={portals}
                 portalEdits={portalEdits}
                 loadingPortals={loadingPortals}
@@ -979,8 +940,6 @@ export default function AdminDashboard({
 
             {tab === "audit" && (
               <AdminAuditSection
-                phase={plot.phase}
-                reducedMotion={plot.reducedMotion}
                 stationTimezone={stationTimezone}
                 auditLogs={auditLogs}
                 loadingAudit={loadingAudit}
@@ -995,7 +954,6 @@ export default function AdminDashboard({
                 }}
               />
             )}
-          </PlotReveal>
         </main>
       </div>
 

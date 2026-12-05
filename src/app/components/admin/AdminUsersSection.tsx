@@ -2,12 +2,8 @@ import { Check, Copy, KeyRound, Search, UserPlus, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { formatAlertTimestamp } from "../../alerts";
 import type { AuthUser, ManagedUserDto, UserRole } from "../../auth/types";
-import type { PlotPhase } from "../../ui/usePlotPhase";
-import { PlotReveal } from "../PlotReveal";
 
 interface AdminUsersSectionProps {
-  phase: PlotPhase;
-  reducedMotion: boolean;
   currentUser: AuthUser;
   stationTimezone: string;
   users: ManagedUserDto[];
@@ -32,8 +28,6 @@ interface AdminUsersSectionProps {
 }
 
 export function AdminUsersSection({
-  phase,
-  reducedMotion,
   currentUser,
   stationTimezone,
   users,
@@ -94,14 +88,6 @@ export function AdminUsersSection({
   };
 
   return (
-    <PlotReveal
-      phase={phase}
-      step={5}
-      reducedMotion={reducedMotion}
-      ready={!loadingUsers}
-      specCode="SEC-03 · ACCOUNTS"
-      blueprintTitle="User Accounts"
-    >
       <div style={{ display: "grid", gap: "14px" }}>
         <section className="admin-rki-card">
           <div className="admin-rki-card-head">
@@ -422,6 +408,5 @@ export function AdminUsersSection({
           )}
         </section>
       </div>
-    </PlotReveal>
   );
 }

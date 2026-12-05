@@ -34,6 +34,8 @@ const AWB_HEADERS = new Set([
   "tracking number",
   "tracking no",
   "tracking id",
+  "tracking ids",
+  "shipment tracking id",
   "waybill",
   "waybill number",
   "waybill no",
@@ -43,13 +45,24 @@ const AWB_HEADERS = new Set([
   "consignment no",
 ]);
 
-export function extractManifest(rows: string[][]): ManifestResult {
+export function extractManifest(rows: string[][], allowEmpty = false): ManifestResult {
   const nonEmpty = rows
     .map((row) => row.map((cell) => String(cell ?? "").trim()))
     .filter((row) => row.some(Boolean));
 
   if (!nonEmpty.length) {
     throw new Error("File mein koi AWB data nahi mila.");
+  }
+
+  const hasAwbHeader = nonEmpty.some((row) =>
+    row.some((cell) => AWB_HEADERS.has(normalizeHeader(cell))),
+  );
+  const hasOrderIdHeader = nonEmpty.some((row) =>
+    row.some((cell) => normalizeHeader(cell) === "order id"),
+  );
+  if (!hasAwbHeader && hasOrderIdHeader) {
+    if (!allowEmpty) throw new Error("Order ID column AWB/tracking ID nahi hai.");
+    return { awbs: [], duplicates: 0, invalid: 0 };
   }
 
   const headerIndex = nonEmpty.findIndex((row) =>
@@ -90,7 +103,7 @@ export function extractManifest(rows: string[][]): ManifestResult {
     unique.add(awb);
   }
 
-  if (!unique.size) {
+  if (!unique.size && !allowEmpty) {
     throw new Error(
       "Valid AWB nahi mila. AWB column mein sirf letters (A-Z) aur numbers (0-9) hone chahiye.",
     );
@@ -190,20 +203,36 @@ export async function readManifest(file: File): Promise<ManifestResult> {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(await file.arrayBuffer());
 
-    const sheet = workbook.worksheets[0];
-
-    if (!sheet) {
+    if (!workbook.worksheets.length) {
       throw new Error("Excel file mein worksheet nahi mili.");
     }
 
-    const rows: string[][] = [];
+    const combined = new Set<string>();
+    let duplicates = 0;
+    let invalid = 0;
 
-    sheet.eachRow({ includeEmpty: false }, (row) => {
-      const values = row.values as unknown[];
-      rows.push(Array.from(values.slice(1), (cell) => cellText(cell)));
-    });
+    for (const sheet of workbook.worksheets) {
+      const rows: string[][] = [];
+      sheet.eachRow({ includeEmpty: false }, (row) => {
+        const values = row.values as unknown[];
+        rows.push(Array.from(values.slice(1), (cell) => cellText(cell)));
+      });
+      if (!rows.length) continue;
 
-    return extractManifest(rows);
+      const extracted = extractManifest(rows, true);
+      duplicates += extracted.duplicates;
+      invalid += extracted.invalid;
+      for (const awb of extracted.awbs) {
+        if (combined.has(awb)) duplicates++;
+        else combined.add(awb);
+      }
+    }
+
+    if (!combined.size) {
+      throw new Error("Valid AWB nahi mila. Kisi bhi worksheet mein valid tracking ID nahi mila.");
+    }
+
+    return { awbs: [...combined], duplicates, invalid };
   }
 
   throw new Error("Sirf CSV, TXT aur XLSX files supported hain.");
