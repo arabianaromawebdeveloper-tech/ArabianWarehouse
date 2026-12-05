@@ -404,4 +404,38 @@ describe("readManifest", () => {
     expect(result.awbs).not.toContain("AWB");
     expect(result.awbs).not.toContain("Customer X");
   });
+
+  it("preserves styled multi-sheet ExcelJS XLSX formatting and Order ID sheet skipping", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const orderSheet = workbook.addWorksheet("OrdersOnly");
+    orderSheet.addRow(["Order ID", "Amount"]);
+    orderSheet.addRow(["ORD-99100", 1250]);
+
+    const trackingSheet = workbook.addWorksheet("Dispatched");
+    const headerRow = trackingSheet.addRow(["Shipment Tracking ID", "Courier"]);
+    headerRow.font = { bold: true };
+    trackingSheet.addRow(["XLSXSTYLE001", "Amazon"]);
+    trackingSheet.addRow(["XLSXSTYLE002", "Myntra"]);
+    trackingSheet.addRow(["XLSXSTYLE001", "Duplicate"]);
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const parsedWorkbook = new ExcelJS.Workbook();
+    await parsedWorkbook.xlsx.load(buffer);
+    expect(parsedWorkbook.getWorksheet("Dispatched")?.getRow(1).font?.bold).toBe(
+      true,
+    );
+
+    const result = await readManifest(
+      makeTestFile(
+        buffer,
+        "styled-multisheet.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ),
+    );
+    expect(result).toEqual({
+      awbs: ["XLSXSTYLE001", "XLSXSTYLE002"],
+      duplicates: 1,
+      invalid: 0,
+    });
+  });
 });

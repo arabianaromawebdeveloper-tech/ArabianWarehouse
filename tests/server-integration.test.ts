@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough, Readable } from "node:stream";
 import { PGlite } from "@electric-sql/pglite";
 import ExcelJS from "exceljs";
 import type { FastifyInstance } from "fastify";
@@ -14,6 +15,7 @@ import { runMigrations } from "../server/db/migrate.js";
 import type { DbAdapter } from "../server/db/types.js";
 import { buildApp } from "../server/index.js";
 import { buildSafeCsv } from "../server/services/csvExporter.js";
+import { parseUploadedManifest } from "../server/services/manifestParser.js";
 import { allocateDailyReferenceId } from "../server/services/referenceId.js";
 import { formatReportDate } from "../server/services/timezone.js";
 import { LocalPrivateObjectStorage } from "../server/storage/objectStorage.js";
@@ -1785,5 +1787,81 @@ describe("Server integration (Real PostgreSQL PGlite + Fastify)", () => {
       payload: conflictPayload.body,
     });
     expect(conflictUpload.statusCode).toBe(409);
+  });
+
+  it("supports ExcelJS streaming writer/reader, formatting preservation, server XLSX manifest parsing, and upload ingestion", async () => {
+    // 1. Streaming WorkbookWriter (exercises archiver@8) + styles
+    const streamOut = new PassThrough();
+    const chunks: Buffer[] = [];
+    streamOut.on("data", (chunk) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+
+    const writer = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: streamOut,
+      useStyles: true,
+      useSharedStrings: true,
+    });
+    const ws = writer.addWorksheet("Manifest");
+    const hdr = ws.addRow(["Shipment Tracking ID", "Weight"]);
+    hdr.font = { bold: true };
+    hdr.commit();
+    const r1 = ws.addRow(["STRMXLSX001", 1.25]);
+    r1.getCell(2).numFmt = "0.00";
+    r1.commit();
+    const r2 = ws.addRow(["STRMXLSX002", 2.5]);
+    r2.commit();
+    await ws.commit();
+    await writer.commit();
+
+    const streamedBuffer = Buffer.concat(chunks);
+    expect(streamedBuffer.byteLength).toBeGreaterThan(0);
+
+    // 2. Streaming WorkbookReader (exercises unzipper@0.12)
+    const reader = new ExcelJS.stream.xlsx.WorkbookReader(
+      Readable.from(streamedBuffer),
+      { worksheets: "emit", sharedStrings: "cache", styles: "cache" },
+    );
+    const readRows: unknown[][] = [];
+    for await (const worksheet of reader) {
+      for await (const row of worksheet) {
+        readRows.push((row.values as unknown[]).slice(1));
+      }
+    }
+    expect(readRows).toEqual([
+      ["Shipment Tracking ID", "Weight"],
+      ["STRMXLSX001", 1.25],
+      ["STRMXLSX002", 2.5],
+    ]);
+
+    // 3. Verify server-side parseUploadedManifest + HTTP XLSX upload compatibility
+    const parsed = await parseUploadedManifest({
+      buffer: streamedBuffer,
+      filename: "streamed-dispatch.xlsx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      maxUploadBytes: 5 * 1024 * 1024,
+      maxRows: 1000,
+      maxXlsxUncompressedBytes: 25 * 1024 * 1024,
+    });
+    expect(parsed.awbs).toEqual(["STRMXLSX001", "STRMXLSX002"]);
+    expect(parsed.extension).toBe("xlsx");
+
+    const userCookie = await loginAs("USR001", "UserPass123");
+    const xlsxPayload = buildMultipartPayload({
+      portalSlot: 1,
+      filename: "streamed-dispatch.xlsx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      content: streamedBuffer,
+    });
+    const uploadRes = await app.inject({
+      method: "POST",
+      url: "/api/manifest-uploads",
+      headers: { ...xlsxPayload.headers, cookie: userCookie },
+      payload: xlsxPayload.body,
+    });
+    expect(uploadRes.statusCode).toBe(201);
+    expect(uploadRes.json().session.awbs).toEqual(["STRMXLSX001", "STRMXLSX002"]);
   });
 });
