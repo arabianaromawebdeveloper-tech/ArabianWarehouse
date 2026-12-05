@@ -134,14 +134,24 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  uploadManifest: (portalSlot: number, file: File) => {
+  uploadManifest: (
+    portalSlot: number,
+    file: File,
+    clientRequestId?: string,
+  ) => {
     const formData = new FormData();
     formData.append("portalSlot", String(portalSlot));
+    if (clientRequestId) {
+      formData.append("clientRequestId", clientRequestId);
+    }
     formData.append("file", file);
 
     return apiJson<{
+      idempotentReplay?: boolean;
+      referenceId?: string;
       manifest: {
         id: string;
+        referenceId?: string;
         fileName: string;
         totalAwbs: number;
         duplicatesIgnored: number;
@@ -152,6 +162,7 @@ export const api = {
       };
       session: {
         id: string;
+        referenceId?: string;
         portalSlot: number;
         portalName: string;
         portalCode: string;
@@ -215,6 +226,7 @@ export const api = {
   ) =>
     apiJson<{
       exportId: string;
+      referenceId?: string;
       fileName: string;
       exportType: string;
       rowCount: number;

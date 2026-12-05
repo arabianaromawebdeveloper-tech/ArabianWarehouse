@@ -114,7 +114,6 @@ interface UserDashboardProps {
   ) => void;
   onStartNewSession: () => void;
   onChangeQuery: (value: string) => void;
-  onOpenSession: (sessionId: string) => Promise<boolean>;
   onRefreshSessions: () => void;
   onLogout: () => void;
 }
@@ -175,7 +174,6 @@ export function UserDashboard({
   onExportCsv,
   onStartNewSession,
   onChangeQuery,
-  onOpenSession,
   onRefreshSessions,
   onLogout,
 }: UserDashboardProps) {
@@ -208,55 +206,54 @@ export function UserDashboard({
     detail: string;
     state: "completed" | "current" | "locked";
   }> = [
-    {
-      num: 1,
-      label: "Select Portal",
-      detail: activeSession
-        ? `Slot ${activeSession.portalSlot} (${activeSession.portalName})`
-        : selectedPortalSlot !== null
-          ? `Slot ${selectedPortalSlot} selected`
-          : "Mandatory first step",
-      state: step1State,
-    },
-    {
-      num: 2,
-      label: "Upload Manifest",
-      detail: activeSession
-        ? `${activeSession.fileName} (locked)`
-        : selectedPortalSlot !== null
-          ? "1 file allowed"
-          : "Locked until portal selected",
-      state: step2State,
-    },
-    {
-      num: 3,
-      label: "Start Scanning",
-      detail: !activeSession
-        ? "Locked until upload"
-        : activeSession.status === "COMPLETED"
-          ? `${scannedCount}/${totalProducts} finalized`
-          : `Active (${scannedCount}/${totalProducts})`,
-      state: step3State,
-    },
-    {
-      num: 4,
-      label: "Task Complete",
-      detail:
-        activeSession?.status === "COMPLETED"
-          ? "Completed"
-          : activeSession
-            ? "Submit completion form"
-            : "Locked until scanning",
-      state: step4State,
-    },
-  ];
+      {
+        num: 1,
+        label: "Select Portal",
+        detail: activeSession
+          ? `Slot ${activeSession.portalSlot} (${activeSession.portalName})`
+          : selectedPortalSlot !== null
+            ? `Slot ${selectedPortalSlot} selected`
+            : "Mandatory first step",
+        state: step1State,
+      },
+      {
+        num: 2,
+        label: "Upload Manifest",
+        detail: activeSession
+          ? `${activeSession.referenceId ?? activeSession.fileName} (locked)`
+          : selectedPortalSlot !== null
+            ? "1 file allowed"
+            : "Locked until portal selected",
+        state: step2State,
+      },
+      {
+        num: 3,
+        label: "Start Scanning",
+        detail: !activeSession
+          ? "Locked until upload"
+          : activeSession.status === "COMPLETED"
+            ? `${scannedCount}/${totalProducts} finalized`
+            : `Active (${scannedCount}/${totalProducts})`,
+        state: step3State,
+      },
+      {
+        num: 4,
+        label: "Task Complete",
+        detail:
+          activeSession?.status === "COMPLETED"
+            ? "Completed"
+            : activeSession
+              ? "Submit completion form"
+              : "Locked until scanning",
+        state: step4State,
+      },
+    ];
 
-  const handleOpenSessionAndReturn = async (sessionId: string) => {
-    const opened = await onOpenSession(sessionId);
-    if (opened) {
-      setBoardTab("scan");
-    }
+  const handleStartScan = () => {
+    setBoardTab("scan");
   };
+  void handleStartScan;
+  void loadingSessionId;
 
   return (
     <div
@@ -315,7 +312,7 @@ export function UserDashboard({
           >
             <History size={18} aria-hidden="true" />
             <span>
-              Sessions{" "}
+              Task History{" "}
               {mySessions.length > 0 && (
                 <span className="user-ops-nav-badge">{mySessions.length}</span>
               )}
@@ -412,13 +409,12 @@ export function UserDashboard({
             )}
 
             <span
-              className={`user-ops-pill ${
-                isOffline
+              className={`user-ops-pill ${isOffline
                   ? "offline"
                   : pendingSyncCount > 0 || syncError
                     ? "pending"
                     : "ok"
-              }`}
+                }`}
               role="status"
               aria-label="Sync status"
             >
@@ -468,7 +464,6 @@ export function UserDashboard({
               sessionLoadError={sessionLoadError}
               refreshingSessions={refreshingSessions}
               onRefreshSessions={onRefreshSessions}
-              onOpenSession={(sid) => void handleOpenSessionAndReturn(sid)}
               onExportSessionCsv={(sid, exportType) =>
                 onExportCsv(exportType, sid)
               }
@@ -599,6 +594,7 @@ export function UserDashboard({
           userId={authUser.userId}
           userName={authUser.displayName}
           sessionId={activeSession.id}
+          referenceId={activeSession.referenceId}
           portalSlot={activeSession.portalSlot}
           portalName={activeSession.portalName}
           fileName={activeSession.fileName}

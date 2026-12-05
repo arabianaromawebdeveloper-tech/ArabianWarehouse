@@ -1,7 +1,6 @@
 import {
   AlertCircle,
   Download,
-  FolderOpen,
   History,
   RefreshCw,
   Search,
@@ -18,7 +17,6 @@ interface UserSessionsPanelProps {
   sessionLoadError: string | null;
   refreshingSessions: boolean;
   onRefreshSessions: () => void;
-  onOpenSession: (sessionId: string) => void;
   onExportSessionCsv: (
     sessionId: string,
     exportType: "MISSING_CSV" | "FULL_SESSION_CSV",
@@ -34,7 +32,6 @@ export function UserSessionsPanel({
   sessionLoadError,
   refreshingSessions,
   onRefreshSessions,
-  onOpenSession,
   onExportSessionCsv,
   onBackToScan,
 }: UserSessionsPanelProps) {
@@ -49,6 +46,7 @@ export function UserSessionsPanel({
       if (statusFilter && s.status !== statusFilter) return false;
       if (!q) return true;
       return (
+        (s.referenceId ?? "").toUpperCase().includes(q) ||
         s.fileName.toUpperCase().includes(q) ||
         s.portalName.toUpperCase().includes(q) ||
         s.portalCode.toUpperCase().includes(q) ||
@@ -58,15 +56,15 @@ export function UserSessionsPanel({
   }, [sessions, statusFilter, search]);
 
   return (
-    <section className="user-ops-card" aria-label="My scan session history">
+    <section className="user-ops-card" aria-label="Task and upload history">
       <div className="user-ops-card-head">
         <div>
           <h2>
-            <History size={18} aria-hidden="true" /> My Session History
+            <History size={18} aria-hidden="true" /> Task &amp; Upload History
           </h2>
           <p>
-            Resume active sessions or inspect and export CSV reports from past
-            sessions ({sessions.length} recorded).
+            Automatic processing history and CSV exports identified by Reference
+            ID ({sessions.length} recorded).
           </p>
         </div>
 
@@ -117,22 +115,22 @@ export function UserSessionsPanel({
             className="user-ops-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by file name, portal, or YYYY-MM-DD..."
-            aria-label="Filter session history"
+            placeholder="Filter by Reference ID, portal, or YYYY-MM-DD..."
+            aria-label="Filter task history"
           />
         </div>
 
         <select
           className="user-ops-select"
-          aria-label="Filter session status"
+          aria-label="Filter task status"
           value={statusFilter}
           onChange={(e) =>
             setStatusFilter(e.target.value as "" | "ACTIVE" | "COMPLETED")
           }
         >
-          <option value="">All statuses ({sessions.length})</option>
+          <option value="">All tasks ({sessions.length})</option>
           <option value="ACTIVE">
-            ACTIVE ({sessions.filter((s) => s.status === "ACTIVE").length})
+            IN PROGRESS ({sessions.filter((s) => s.status === "ACTIVE").length})
           </option>
           <option value="COMPLETED">
             COMPLETED ({sessions.filter((s) => s.status === "COMPLETED").length})
@@ -145,8 +143,8 @@ export function UserSessionsPanel({
           <History size={24} aria-hidden="true" />
           <strong>
             {sessions.length === 0
-              ? "No scan sessions recorded yet"
-              : "No sessions match your filter"}
+              ? "No tasks recorded yet"
+              : "No tasks match your filter"}
           </strong>
           <span>
             {sessions.length === 0
@@ -158,8 +156,16 @@ export function UserSessionsPanel({
         <div style={{ display: "grid", gap: "10px" }}>
           {filtered.map((s) => {
             const isCurrent = s.id === activeSessionId;
-            const isLoading = loadingSessionId === s.id;
             const missingRemaining = Math.max(0, s.totalAwbs - s.scannedCount);
+            const isCleanCompleted =
+              s.status === "COMPLETED" &&
+              s.totalAwbs > 0 &&
+              s.scannedCount >= s.totalAwbs;
+            const statusLabel = isCleanCompleted
+              ? "100% — Completed"
+              : s.status === "COMPLETED"
+                ? "Completed (Partial)"
+                : "In Progress";
 
             return (
               <article
@@ -178,16 +184,18 @@ export function UserSessionsPanel({
                   >
                     <span
                       className={`user-ops-pill ${
-                        s.status === "ACTIVE" ? "ok" : "muted"
+                        isCleanCompleted || s.status === "ACTIVE"
+                          ? "ok"
+                          : "muted"
                       }`}
                     >
-                      {s.status}
+                      {statusLabel}
                     </span>
                     <span className="user-ops-pill muted">
                       Slot {s.portalSlot} · {s.portalName}
                     </span>
                     {isCurrent && (
-                      <span className="user-ops-pill ok">OPEN</span>
+                      <span className="user-ops-pill ok">ACTIVE TASK</span>
                     )}
                   </div>
 
@@ -195,7 +203,7 @@ export function UserSessionsPanel({
                     className="user-ops-mono"
                     style={{ display: "block", fontSize: "14px" }}
                   >
-                    {s.fileName}
+                    {s.referenceId ?? s.fileName}
                   </strong>
                   <span
                     style={{
@@ -205,7 +213,8 @@ export function UserSessionsPanel({
                       marginTop: "2px",
                     }}
                   >
-                    Date: <b>{s.reportDate}</b> · Created{" "}
+                    {s.referenceId ? `File: ${s.fileName} · ` : ""}Date:{" "}
+                    <b>{s.reportDate}</b> · Created{" "}
                     {formatAlertTimestamp(s.createdAt, stationTimezone)} ·{" "}
                     <b className="user-ops-mono">
                       {s.scannedCount}/{s.totalAwbs}
@@ -235,20 +244,6 @@ export function UserSessionsPanel({
                     flexWrap: "wrap",
                   }}
                 >
-                  <button
-                    type="button"
-                    className="user-ops-btn user-ops-btn-primary"
-                    onClick={() => onOpenSession(s.id)}
-                    disabled={loadingSessionId !== null}
-                  >
-                    <FolderOpen size={15} aria-hidden="true" />
-                    {isLoading
-                      ? "Loading..."
-                      : s.status === "ACTIVE"
-                        ? "Resume"
-                        : "Open"}
-                  </button>
-
                   {missingRemaining > 0 && (
                     <button
                       type="button"

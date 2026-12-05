@@ -8,6 +8,7 @@ export type TaskOutcomeStatus = "COMPLETED";
 
 export interface TaskOutcomeEventDto {
   id: string;
+  referenceId?: string;
   scanSessionId?: string;
   portalSlot?: number;
   portalNameSnapshot?: string;
@@ -64,6 +65,7 @@ export interface ScanEventDto {
 
 export interface ActiveScanSessionDto {
   id: string;
+  referenceId?: string;
   manifestId: string;
   portalSlot: number;
   portalName: string;
@@ -88,6 +90,7 @@ export interface ActiveScanSessionDto {
 
 export interface UserSessionSummaryDto {
   id: string;
+  referenceId?: string;
   manifestId: string;
   portalSlot: number;
   portalName: string;
@@ -111,6 +114,7 @@ export interface UserSessionSummaryDto {
 
 export interface AdminDailySessionDto {
   id: string;
+  referenceId?: string;
   manifestId: string;
   portalSlot: number;
   portalNameAtUpload: string;
@@ -156,6 +160,7 @@ export interface AdminPortalFolderDto {
 
 export interface AdminSessionDrilldownDto {
   id: string;
+  referenceId?: string;
   manifestId: string;
   portalSlot: number;
   portalNameSnapshot: string;
@@ -174,6 +179,7 @@ export interface AdminSessionDrilldownDto {
   taskEvents?: TaskOutcomeEventDto[];
   manifest: {
     id: string;
+    referenceId?: string;
     fileName: string;
     mimeType: string;
     fileSizeBytes: number;
@@ -284,6 +290,7 @@ export interface AppConfigEntryDto {
 
 export interface AdminPortalAwbItemDto {
   manifestId: string;
+  referenceId?: string;
   sessionId: string;
   sessionStatus: "ACTIVE" | "COMPLETED";
   portalNameSnapshot: string;
@@ -321,6 +328,7 @@ export interface AdminPortalAwbReportResponseDto {
 
 export interface AdminPortalScanEventDto {
   id: number;
+  referenceId?: string;
   clientEventId: string;
   scanSessionId: string;
   manifestId: string;

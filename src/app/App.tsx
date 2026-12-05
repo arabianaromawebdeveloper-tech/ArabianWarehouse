@@ -174,7 +174,6 @@ export default function App() {
   const [syncingNow, setSyncingNow] = useState(false);
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
-  const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
   const [sessionLoadError, setSessionLoadError] = useState<string | null>(null);
   const [refreshingSessions, setRefreshingSessions] = useState(false);
   const [taskCompleteModalOpen, setTaskCompleteModalOpen] = useState(false);
@@ -493,7 +492,8 @@ export default function App() {
         }
 
         if (!me.user.mustChangePassword) {
-          await loadPortalsAndSessions(me.user);
+          // Keep the session gate independent from secondary portal/session loading.
+          void loadPortalsAndSessions(me.user);
         }
       } catch {
         if (!cancelled) {
@@ -806,10 +806,20 @@ export default function App() {
     try {
       // Fast local structural check before network upload
       await readManifest(file);
-      const uploaded = await api.uploadManifest(selectedPortalSlot, file);
+      const uploadReqId = crypto.randomUUID();
+      const uploaded = await api.uploadManifest(
+        selectedPortalSlot,
+        file,
+        uploadReqId,
+      );
 
+      const refId =
+        uploaded.referenceId ??
+        uploaded.session.referenceId ??
+        uploaded.manifest.referenceId;
       const sessionObj: ActiveScanSessionDto = {
         id: uploaded.session.id,
+        referenceId: refId,
         manifestId: uploaded.manifest.id,
         portalSlot: uploaded.session.portalSlot,
         portalName: uploaded.session.portalName,
@@ -838,7 +848,7 @@ export default function App() {
       setAlertBanner({
         kind: "accepted",
         awb: null,
-        resultLabel: "Manifest ready",
+        resultLabel: refId ? `Ref ${refId} ready` : "Manifest ready",
         reason: `${uploaded.manifest.totalAwbs.toLocaleString()} unique AWBs loaded for ${uploaded.session.portalName}. Scanner is ready.`,
         timestampIso: uploaded.manifest.uploadedAt,
       });
@@ -1052,25 +1062,6 @@ export default function App() {
     }
   };
 
-  const handleOpenSessionById = async (sessionId: string): Promise<boolean> => {
-    setLoadingSessionId(sessionId);
-    setSessionLoadError(null);
-    try {
-      const detail = await api.getSessionDetail(sessionId);
-      setCameraEnabled(false);
-      applyActiveSession(detail.session);
-      setQuery("");
-      return true;
-    } catch (err) {
-      setSessionLoadError(
-        err instanceof Error ? err.message : "Failed to load scan session.",
-      );
-      return false;
-    } finally {
-      setLoadingSessionId(null);
-    }
-  };
-
   const handleRefreshMySessions = async () => {
     setRefreshingSessions(true);
     setSessionLoadError(null);
@@ -1086,15 +1077,7 @@ export default function App() {
     }
   };
 
-  const handleStartNewSession = () => {
-    if (
-      activeSession?.status === "ACTIVE" &&
-      !window.confirm(
-        "Leave current active session view? Server records remain saved.",
-      )
-    ) {
-      return;
-    }
+  const handleStartNewUpload = () => {
     clearWorkspaceState();
   };
 
@@ -1213,7 +1196,7 @@ export default function App() {
         syncingNow={syncingNow}
         loadingBootstrap={loadingBootstrap}
         bootstrapError={bootstrapError}
-        loadingSessionId={loadingSessionId}
+        loadingSessionId={null}
         sessionLoadError={sessionLoadError}
         refreshingSessions={refreshingSessions}
         busy={busy}
@@ -1282,9 +1265,8 @@ export default function App() {
         onExportCsv={(exportType, sessionIdOverride) =>
           void exportCsv(exportType, sessionIdOverride)
         }
-        onStartNewSession={handleStartNewSession}
+        onStartNewSession={handleStartNewUpload}
         onChangeQuery={setQuery}
-        onOpenSession={(sessionId) => handleOpenSessionById(sessionId)}
         onRefreshSessions={() => void handleRefreshMySessions()}
         onLogout={() => void handleLogout()}
       />

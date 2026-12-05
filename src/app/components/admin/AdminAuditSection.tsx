@@ -9,12 +9,8 @@ import { Fragment, useMemo, useState } from "react";
 import { formatAlertTimestamp } from "../../alerts";
 import type { AuditLogDto } from "../../auth/types";
 import type { LegacyBackupData } from "../../legacyMigration";
-import type { PlotPhase } from "../../ui/usePlotPhase";
-import { PlotReveal } from "../PlotReveal";
 
 interface AdminAuditSectionProps {
-  phase: PlotPhase;
-  reducedMotion: boolean;
   stationTimezone: string;
   auditLogs: AuditLogDto[];
   loadingAudit: boolean;
@@ -27,8 +23,6 @@ interface AdminAuditSectionProps {
 }
 
 export function AdminAuditSection({
-  phase,
-  reducedMotion,
   stationTimezone,
   auditLogs,
   loadingAudit,
@@ -70,14 +64,6 @@ export function AdminAuditSection({
   );
 
   return (
-    <PlotReveal
-      phase={phase}
-      step={5}
-      reducedMotion={reducedMotion}
-      ready={!loadingAudit}
-      specCode="SEC-05 · AUDIT"
-      blueprintTitle="Audit Trail"
-    >
       <div style={{ display: "grid", gap: "14px" }}>
         {legacyBackup && (
           <section className="admin-rki-card">
@@ -339,6 +325,5 @@ export function AdminAuditSection({
           )}
         </section>
       </div>
-    </PlotReveal>
   );
 }

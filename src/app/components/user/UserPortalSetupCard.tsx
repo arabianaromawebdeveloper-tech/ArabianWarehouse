@@ -176,7 +176,7 @@ export function UserPortalSetupCard({
             <div style={{ minWidth: 0 }}>
               <strong style={{ display: "block", fontSize: "13px" }}>
                 {activeSession
-                  ? activeSession.fileName
+                  ? (activeSession.referenceId ?? activeSession.fileName)
                   : "2. Upload Manifest (CSV, TXT, or XLSX) — 1 File Per Task"}
               </strong>
               <span
@@ -187,7 +187,7 @@ export function UserPortalSetupCard({
                 }}
               >
                 {activeSession
-                  ? `Uploaded & locked for ${activeSession.portalName} · ${totalProducts.toLocaleString()} unique AWBs (immutable; replacement disabled)`
+                  ? `Locked for ${activeSession.portalName} · ${totalProducts.toLocaleString()} unique AWBs${activeSession.referenceId ? ` · File: ${activeSession.fileName}` : ""}`
                   : !selectedPortalSlot || !selectedPortal?.isActive
                     ? "Step 2 locked — select an active portal above first."
                     : `Ready to upload one manifest for Slot ${selectedPortalSlot} (${selectedPortal.name}).`}

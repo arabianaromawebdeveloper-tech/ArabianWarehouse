@@ -14,11 +14,13 @@ import { runMigrations } from "../server/db/migrate.js";
 import type { DbAdapter } from "../server/db/types.js";
 import { buildApp } from "../server/index.js";
 import { buildSafeCsv } from "../server/services/csvExporter.js";
+import { allocateDailyReferenceId } from "../server/services/referenceId.js";
 import { formatReportDate } from "../server/services/timezone.js";
 import { LocalPrivateObjectStorage } from "../server/storage/objectStorage.js";
 
 function buildMultipartPayload(params: {
   portalSlot?: number | string;
+  clientRequestId?: string;
   filename: string;
   mimeType: string;
   content: Buffer | string;
@@ -30,6 +32,14 @@ function buildMultipartPayload(params: {
     chunks.push(
       Buffer.from(
         `--${boundary}\r\nContent-Disposition: form-data; name="portalSlot"\r\n\r\n${params.portalSlot}\r\n`,
+      ),
+    );
+  }
+
+  if (params.clientRequestId) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="clientRequestId"\r\n\r\n${params.clientRequestId}\r\n`,
       ),
     );
   }
@@ -1551,5 +1561,229 @@ describe("Server integration (Real PostgreSQL PGlite + Fastify)", () => {
             t.actorDisplayName === "Operator One",
         ),
     ).toBe(true);
+  });
+
+  it("allocates unique daily Reference IDs atomically under concurrent/sequential multi-portal uploads, enforces upload idempotency, and links storage/exports/downloads", async () => {
+    const userCookie = await loginAs("USR001", "UserPass123");
+    const adminCookie = await loginAs("ADM001", "AdminPass123");
+    const todayCompact = formatReportDate(new Date(), "Asia/Kolkata").replaceAll(
+      "-",
+      "",
+    );
+
+    // Activate Slot 3 as Myntra and Slot 4 as Flipkart cleanly
+    expect(
+      (
+        await app.inject({
+          method: "PATCH",
+          url: "/api/admin/portals/3",
+          headers: { cookie: adminCookie },
+          payload: { code: "MYNTRA", name: "Myntra", isActive: true },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: "PATCH",
+          url: "/api/admin/portals/4",
+          headers: { cookie: adminCookie },
+          payload: { code: "MEESHO", name: "Meesho Store", isActive: true },
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // 1. Sequential uploads on Myntra increment daily counter from 001 -> 002
+    const myn1Payload = buildMultipartPayload({
+      portalSlot: 3,
+      filename: "myntra-wave-1.csv",
+      mimeType: "text/csv",
+      content: "AWB\nMYNREF100001\nMYNREF100002\n",
+    });
+    const myn1Res = await app.inject({
+      method: "POST",
+      url: "/api/manifest-uploads",
+      headers: { ...myn1Payload.headers, cookie: userCookie },
+      payload: myn1Payload.body,
+    });
+    expect(myn1Res.statusCode).toBe(201);
+    const myn1Body = myn1Res.json();
+    expect(myn1Body.manifest.referenceId).toBe(`MYN${todayCompact}UNIQUE001`);
+    expect(myn1Body.session.referenceId).toBe(`MYN${todayCompact}UNIQUE001`);
+    expect(myn1Body.session.status).toBe("ACTIVE");
+
+    const myn2Payload = buildMultipartPayload({
+      portalSlot: 3,
+      filename: "myntra-wave-2.csv",
+      mimeType: "text/csv",
+      content: "AWB\nMYNREF200001\n",
+    });
+    const myn2Res = await app.inject({
+      method: "POST",
+      url: "/api/manifest-uploads",
+      headers: { ...myn2Payload.headers, cookie: userCookie },
+      payload: myn2Payload.body,
+    });
+    expect(myn2Res.statusCode).toBe(201);
+    expect(myn2Res.json().manifest.referenceId).toBe(`MYN${todayCompact}UNIQUE002`);
+
+    // 2. Meesho maintains an independent daily sequence starting at 001
+    const mso1Payload = buildMultipartPayload({
+      portalSlot: 4,
+      filename: "meesho-wave-1.csv",
+      mimeType: "text/csv",
+      content: "AWB\nMSOREF100001\n",
+    });
+    const mso1Res = await app.inject({
+      method: "POST",
+      url: "/api/manifest-uploads",
+      headers: { ...mso1Payload.headers, cookie: userCookie },
+      payload: mso1Payload.body,
+    });
+    expect(mso1Res.statusCode).toBe(201);
+    expect(mso1Res.json().manifest.referenceId).toBe(`MSO${todayCompact}UNIQUE001`);
+
+    // 3. Concurrent Amazon uploads produce strictly distinct consecutive Reference IDs
+    const concurrentResponses = await Promise.all(
+      [1, 2, 3, 4].map((idx) => {
+        const req = buildMultipartPayload({
+          portalSlot: 1,
+          filename: `concurrent-${idx}.csv`,
+          mimeType: "text/csv",
+          content: `AWB\nAMZCONC${idx}001\n`,
+        });
+        return app.inject({
+          method: "POST",
+          url: "/api/manifest-uploads",
+          headers: { ...req.headers, cookie: userCookie },
+          payload: req.body,
+        });
+      }),
+    );
+    const seqNumbers: number[] = [];
+    for (const res of concurrentResponses) {
+      expect(res.statusCode).toBe(201);
+      const refId = res.json().manifest.referenceId as string;
+      expect(res.json().session.referenceId).toBe(refId);
+      const match = new RegExp(`^AMZ${todayCompact}UNIQUE(\\d{3,})$`).exec(refId);
+      expect(match).toBeTruthy();
+      seqNumbers.push(Number(match?.[1]));
+    }
+    const sortedSeq = [...seqNumbers].sort((a, b) => a - b);
+    expect(new Set(sortedSeq).size).toBe(4);
+    expect(sortedSeq[3] - sortedSeq[0]).toBe(3);
+
+    // 4. Separate date resets daily sequence cleanly back to 001
+    const futureRef1 = await db.withTransaction((tx) =>
+      allocateDailyReferenceId(tx, {
+        portalSlot: 1,
+        portalCode: "AMAZON",
+        portalName: "Amazon",
+        reportDate: "2099-01-15",
+      }),
+    );
+    const futureRef2 = await db.withTransaction((tx) =>
+      allocateDailyReferenceId(tx, {
+        portalSlot: 1,
+        portalCode: "AMAZON",
+        portalName: "Amazon",
+        reportDate: "2099-01-15",
+      }),
+    );
+    expect(futureRef1.referenceId).toBe("AMZ20990115UNIQUE001");
+    expect(futureRef2.referenceId).toBe("AMZ20990115UNIQUE002");
+
+    // 5. Storage key, CSV export filename, DB records, and Admin download all use Reference ID
+    const storedKeyCheck = await db.query<{
+      reference_id: string;
+      storage_object_key: string;
+    }>(
+      "SELECT reference_id, storage_object_key FROM manifest_uploads WHERE id = $1",
+      [myn1Body.manifest.id],
+    );
+    expect(storedKeyCheck.rows[0]?.reference_id).toBe(`MYN${todayCompact}UNIQUE001`);
+    expect(storedKeyCheck.rows[0]?.storage_object_key).toBe(
+      `manifests/MYN${todayCompact}UNIQUE001`,
+    );
+
+    const sessionCheck = await db.query<{
+      reference_id: string;
+      status: string;
+      started_at: string | Date | null;
+    }>(
+      "SELECT reference_id, status, started_at FROM scan_sessions WHERE id = $1",
+      [myn1Body.session.id],
+    );
+    expect(sessionCheck.rows[0]?.reference_id).toBe(`MYN${todayCompact}UNIQUE001`);
+    expect(sessionCheck.rows[0]?.status).toBe("ACTIVE");
+    expect(sessionCheck.rows[0]?.started_at).toBeTruthy();
+
+    const exportMissingRes = await app.inject({
+      method: "POST",
+      url: `/api/scan-sessions/${myn1Body.session.id}/exports`,
+      headers: { cookie: userCookie },
+      payload: { exportType: "MISSING_CSV" },
+    });
+    expect(exportMissingRes.statusCode).toBe(200);
+    expect(exportMissingRes.json().fileName).toBe(
+      `MYN${todayCompact}UNIQUE001-missing.csv`,
+    );
+
+    const adminDownloadRes = await app.inject({
+      method: "GET",
+      url: `/api/admin/manifests/${myn1Body.manifest.id}/download`,
+      headers: { cookie: adminCookie },
+    });
+    expect(adminDownloadRes.statusCode).toBe(200);
+    expect(String(adminDownloadRes.headers["content-disposition"])).toContain(
+      `MYN${todayCompact}UNIQUE001.csv`,
+    );
+
+    // 6. Duplicate upload retry with same clientRequestId replays idempotently; mismatch returns 409
+    const idemId = crypto.randomUUID();
+    const idemPayload = buildMultipartPayload({
+      portalSlot: 3,
+      clientRequestId: idemId,
+      filename: "myntra-idem.csv",
+      mimeType: "text/csv",
+      content: "AWB\nMYNIDEM001\n",
+    });
+    const firstUpload = await app.inject({
+      method: "POST",
+      url: "/api/manifest-uploads",
+      headers: { ...idemPayload.headers, cookie: userCookie },
+      payload: idemPayload.body,
+    });
+    expect(firstUpload.statusCode).toBe(201);
+    expect(firstUpload.json().manifest.referenceId).toBe(`MYN${todayCompact}UNIQUE003`);
+
+    const replayUpload = await app.inject({
+      method: "POST",
+      url: "/api/manifest-uploads",
+      headers: { ...idemPayload.headers, cookie: userCookie },
+      payload: idemPayload.body,
+    });
+    expect(replayUpload.statusCode).toBe(200);
+    expect(replayUpload.json().idempotentReplay).toBe(true);
+    expect(replayUpload.json().manifest.id).toBe(firstUpload.json().manifest.id);
+    expect(replayUpload.json().session.id).toBe(firstUpload.json().session.id);
+    expect(replayUpload.json().manifest.referenceId).toBe(
+      `MYN${todayCompact}UNIQUE003`,
+    );
+
+    const conflictPayload = buildMultipartPayload({
+      portalSlot: 3,
+      clientRequestId: idemId,
+      filename: "myntra-different.csv",
+      mimeType: "text/csv",
+      content: "AWB\nMYNCONFLICT999\n",
+    });
+    const conflictUpload = await app.inject({
+      method: "POST",
+      url: "/api/manifest-uploads",
+      headers: { ...conflictPayload.headers, cookie: userCookie },
+      payload: conflictPayload.body,
+    });
+    expect(conflictUpload.statusCode).toBe(409);
   });
 });

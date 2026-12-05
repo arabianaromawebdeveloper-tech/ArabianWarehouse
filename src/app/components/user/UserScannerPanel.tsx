@@ -79,6 +79,33 @@ export function UserScannerPanel({
 }: UserScannerPanelProps) {
   const isSessionActive = activeSession?.status === "ACTIVE";
   const isLockedUntilUpload = activeSession === null;
+  const allAwbsScanned = totalProducts > 0 && scannedCount >= totalProducts;
+  const isSynced = pendingSyncCount === 0 && !syncError;
+  const isGenuinelyComplete =
+    activeSession?.status === "COMPLETED" && allAwbsScanned && isSynced;
+  const isPartialCompleted =
+    activeSession?.status === "COMPLETED" && (!allAwbsScanned || !isSynced);
+  const displayPercent = isGenuinelyComplete
+    ? 100
+    : !totalProducts
+      ? 0
+      : allAwbsScanned || progress >= 100
+        ? 99.0
+        : Math.max(0, Math.min(99.9, progress));
+
+  const progressStatusLabel = !activeSession
+    ? "Waiting for Upload"
+    : syncError
+      ? "Sync Attention Required"
+      : pendingSyncCount > 0
+        ? `Sync Pending (${pendingSyncCount})`
+        : isGenuinelyComplete
+          ? "100% — Completed"
+          : isPartialCompleted
+            ? "Completed (Partial)"
+            : allAwbsScanned
+              ? "Awaiting Task Confirmation"
+              : "In Progress";
 
   return (
     <section className="user-ops-card" aria-label="Scanner terminal">
@@ -201,8 +228,13 @@ export function UserScannerPanel({
       {/* Compact Single Progress Strip */}
       <div className="user-ops-progress-strip" style={{ marginBottom: "14px" }}>
         <div className="user-ops-progress-top">
-          <span className="user-ops-progress-pct">{progress.toFixed(1)}%</span>
+          <span className="user-ops-progress-pct">
+            {isGenuinelyComplete
+              ? "100% — Completed"
+              : `${displayPercent.toFixed(1)}%`}
+          </span>
           <div className="user-ops-progress-counts">
+            <span className="user-ops-pill muted">{progressStatusLabel}</span>
             <span>
               {scannedCount} of {totalProducts} scanned
             </span>
@@ -217,19 +249,34 @@ export function UserScannerPanel({
           className="user-ops-progress-track"
           role="progressbar"
           aria-label="Manifest scan progress"
-          aria-valuenow={Math.round(progress)}
+          aria-valuenow={Math.round(displayPercent)}
           aria-valuemin={0}
           aria-valuemax={100}
         >
-          <div style={{ width: `${progress}%` }} />
+          <div style={{ width: `${displayPercent}%` }} />
         </div>
 
         {activeSession && (
           <div className="user-ops-manifest-strip">
             <span>
-              Portal: <b>Slot {activeSession.portalSlot} ({activeSession.portalName})</b>
+              Portal:{" "}
+              <b>
+                Slot {activeSession.portalSlot} ({activeSession.portalName})
+              </b>
             </span>
-            <span className="user-ops-mono">{activeSession.fileName}</span>
+            {activeSession.referenceId && (
+              <span>
+                Reference ID:{" "}
+                <b className="user-ops-mono">{activeSession.referenceId}</b>
+              </span>
+            )}
+            <span
+              className="user-ops-mono"
+              style={{ color: "var(--u-text-muted)", fontSize: "12px" }}
+              title="Original file metadata"
+            >
+              {activeSession.fileName}
+            </span>
           </div>
         )}
       </div>
@@ -405,14 +452,16 @@ export function UserScannerPanel({
             {exportingType === "FULL_SESSION_CSV" ? "Exporting..." : "Export all"}
           </button>
 
-          <button
-            type="button"
-            className="user-ops-btn user-ops-btn-dark"
-            onClick={onStartNewSession}
-            disabled={!activeSession || busy}
-          >
-            New session
-          </button>
+          {activeSession?.status === "COMPLETED" && (
+            <button
+              type="button"
+              className="user-ops-btn user-ops-btn-dark"
+              onClick={onStartNewSession}
+              disabled={busy}
+            >
+              Upload Next Manifest
+            </button>
+          )}
         </div>
       </div>
 

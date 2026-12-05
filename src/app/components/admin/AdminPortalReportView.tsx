@@ -21,8 +21,6 @@ import type {
   ScanResultType,
   ScanSource,
 } from "../../auth/types";
-import type { PlotPhase } from "../../ui/usePlotPhase";
-import { PlotReveal } from "../PlotReveal";
 
 export type PortalSubcategory =
   | "daily_operations"
@@ -32,8 +30,6 @@ export type PortalSubcategory =
 export type PortalReportTab = "awbs" | "events";
 
 interface AdminPortalReportViewProps {
-  phase: PlotPhase;
-  reducedMotion: boolean;
   portal: PortalDto;
   subcategory: PortalSubcategory;
   reportDate: string;
@@ -56,8 +52,6 @@ const SUBCATEGORY_LABEL: Record<PortalSubcategory, string> = {
 };
 
 export function AdminPortalReportView({
-  phase,
-  reducedMotion,
   portal,
   subcategory,
   reportDate,
@@ -197,14 +191,6 @@ export function AdminPortalReportView({
   const eventTotal = eventData?.totalCount ?? 0;
 
   return (
-    <PlotReveal
-      phase={phase}
-      step={3}
-      reducedMotion={reducedMotion}
-      ready={!awbLoading && !eventLoading}
-      specCode={`PORTAL-0${portal.slotNumber} · ${portal.code}`}
-      blueprintTitle={`${portal.name} — ${SUBCATEGORY_LABEL[subcategory]}`}
-    >
       <div style={{ display: "grid", gap: "14px" }}>
         {/* Header & Date Selector */}
         <section className="admin-rki-card">
@@ -307,6 +293,9 @@ export function AdminPortalReportView({
                         </span>
                       </div>
                       <h3 style={{ margin: 0 }}>
+                        {inspectedSession.referenceId
+                          ? `${inspectedSession.referenceId} · `
+                          : ""}
                         {inspectedSession.manifest.fileName}
                       </h3>
                       <p style={{ margin: "4px 0 0" }}>
@@ -517,7 +506,8 @@ export function AdminPortalReportView({
                             {s.portalNameAtUpload} ({s.portalCodeAtUpload})
                           </td>
                           <td data-label="File" className="admin-rki-mono">
-                            {s.fileName}
+                            {s.referenceId && <div>{s.referenceId}</div>}
+                            <div>{s.fileName}</div>
                           </td>
                           <td data-label="Uploaded By">{s.uploadedByUserId}</td>
                           <td data-label="Scanned" className="admin-rki-mono">
@@ -752,7 +742,8 @@ export function AdminPortalReportView({
                               </span>
                             </td>
                             <td data-label="Manifest File" className="admin-rki-mono">
-                              {item.fileName}
+                              {item.referenceId && <div>{item.referenceId}</div>}
+                              <div>{item.fileName}</div>
                             </td>
                             <td data-label="Portal Snapshot">
                               {item.portalNameSnapshot}
@@ -980,7 +971,8 @@ export function AdminPortalReportView({
                             </td>
                             <td data-label="Operator">{ev.userId}</td>
                             <td data-label="Manifest File" className="admin-rki-mono">
-                              {ev.fileName}
+                              {ev.referenceId && <div>{ev.referenceId}</div>}
+                              <div>{ev.fileName}</div>
                             </td>
                             <td data-label="Portal Snapshot">
                               {ev.portalNameSnapshot}
@@ -1031,6 +1023,5 @@ export function AdminPortalReportView({
           )}
         </section>
       </div>
-    </PlotReveal>
   );
 }

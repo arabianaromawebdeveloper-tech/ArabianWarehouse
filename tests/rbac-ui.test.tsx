@@ -470,7 +470,7 @@ describe("Admin and Developer role-gated dashboards", () => {
     await screen.findByText("PRIVILEGE_ESCALATION_BLOCKED");
   });
 
-  it("renders Admin Overview real metrics, Audit expandable rows, RBAC-safe notifications, and PlotReveal replay without extra API calls", async () => {
+  it("renders Admin Overview real metrics, Audit expandable rows, and RBAC-safe notifications with static non-animated UI", async () => {
     window.history.replaceState(null, "", "/admin");
 
     const requestedUrls: string[] = [];
@@ -683,15 +683,9 @@ describe("Admin and Developer role-gated dashboards", () => {
     expect(screen.queryByRole("button", { name: /Full Report/i })).toBeNull();
     expect(screen.getByRole("button", { name: "Manage Slots" })).toBeTruthy();
 
-    // Replay PlotReveal must NOT re-fetch APIs
-    const callsBeforeReplay = requestedUrls.filter((u) =>
-      u.startsWith("/api/admin/reports/overview"),
-    ).length;
-    fireEvent.click(screen.getByRole("button", { name: "Replay" }));
-    const callsAfterReplay = requestedUrls.filter((u) =>
-      u.startsWith("/api/admin/reports/overview"),
-    ).length;
-    expect(callsAfterReplay).toBe(callsBeforeReplay);
+    // Admin UI must remain static with zero PlotReveal or Replay animation controls
+    expect(screen.queryByRole("button", { name: "Replay" })).toBeNull();
+    expect(document.querySelector(".plot-reveal")).toBeNull();
 
     // Notification drawer displays only verified Admin data and never calls /api/developer/*
     fireEvent.click(screen.getByRole("button", { name: "Open notifications" }));
